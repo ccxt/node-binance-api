@@ -5040,7 +5040,7 @@ export default class Binance {
      * @param params extra parameters to be sent in the request
      * @returns
      */
-    async futuresOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesOrder[]> {
+    async futuresOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
         if (symbol) params.symbol = symbol;
         return await this.privateFuturesRequest('v1/openAlgoOrders', params);
     }
