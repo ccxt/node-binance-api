@@ -63,3 +63,5 @@ coverage
 
 
 *.txt
+!llms.txt
+!llms-full.txt

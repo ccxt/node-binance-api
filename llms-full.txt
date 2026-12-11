@@ -1,0 +1,967 @@
+# node-binance-api
+
+> Typed JavaScript/TypeScript SDK for the Binance REST APIs and WebSockets: spot, margin, wallet, USDⓈ-M futures and COIN-M futures. Maintained by the CCXT team. This file is the complete reference for AI assistants; a short index is in llms.txt.
+
+- npm: https://www.npmjs.com/package/node-binance-api
+- Source: https://github.com/ccxt/node-binance-api
+- Binance API docs: https://developers.binance.com/docs
+
+## Install
+
+```
+npm install node-binance-api
+```
+
+Requires Node.js 18+ (uses the built-in `fetch`). Ships ESM and CommonJS builds with TypeScript types.
+
+## Create a client
+
+```js
+// ESM
+import Binance from 'node-binance-api';
+// CommonJS
+// const Binance = require('node-binance-api');
+
+const binance = new Binance({
+    APIKEY: '<key>',
+    APISECRET: '<secret>',
+});
+```
+
+`new Binance().options({...})` is equivalent to passing the options to the constructor.
+
+### Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `APIKEY` | – | API key. Needed for every private call and for historical trades. |
+| `APISECRET` | – | HMAC secret. |
+| `PRIVATEKEY` | – | PEM private key (RSA or Ed25519), used instead of `APISECRET`. |
+| `PRIVATEKEYPASSWORD` | – | Passphrase of an encrypted `PRIVATEKEY`. |
+| `demo` | `false` | Use Binance Demo Trading (`demo-api`, `demo-fapi`, `demo-dapi`). Recommended for testing. |
+| `test` | `false` | Use the legacy testnet. Deprecated in favour of `demo`. |
+| `recvWindow` | `5000` | `recvWindow` sent with signed requests, also the HTTP timeout in ms. |
+| `useServerTime` | `false` | Sync the timestamp offset with the server. Call `await binance.useServerTime()` to apply it. |
+| `reconnect` | `true` | Reconnect websockets automatically. |
+| `hedgeMode` | `false` | Futures: fill in `positionSide` (LONG for BUY, SHORT for SELL) automatically. |
+| `headers` | `{}` | Extra HTTP headers for futures requests. |
+| `httpsProxy` | – | HTTPS proxy url. `binance.socksProxy` and `binance.urlProxy` can be set on the instance. |
+| `domain` | `com` | Use another Binance domain, e.g. `us`. |
+| `urls` | – | Override individual base urls (`base`, `sapi`, `fapi`, `dapi`, `stream`, ...). |
+| `verbose` | `false` | Log every request, response and websocket message. |
+| `log` | `console.log` | Logger function. |
+
+Demo keys are created at https://demo.binance.com. Demo mode covers spot, USDⓈ-M and COIN-M; wallet and margin (`/sapi`) endpoints only exist in production.
+
+## Conventions
+
+- Every REST and WebSocket API method is `async` and returns the parsed JSON of Binance's response. There are no callbacks on REST methods.
+- Errors are thrown as `Error` whose `message` is Binance's raw JSON body, e.g. `{"code":-2013,"msg":"Order does not exist."}`. Parse it with `JSON.parse(error.message)`.
+- Leading arguments are the common required fields (symbol, quantity, price). The last argument, usually `params`, is passed through to Binance unchanged, so any documented Binance parameter can be added there.
+- Method prefixes select the market: no prefix = spot, `mg` = margin, `futures` = USDⓈ-M futures, `delivery` = COIN-M futures, `ws` = spot WebSocket API.
+- Quantities and prices can be numbers or strings. Round them to the symbol's `stepSize` / `tickSize` yourself (`binance.roundStep`, `binance.roundTicks`).
+- Client order ids: when you do not pass one, orders get an id starting with `x-TKT5PX2F` (spot, margin) or `x-cvBPrNm9` (futures). Pass `newClientOrderId` (or `clientAlgoId`, `listClientOrderId`, ...) to use your own.
+- Futures LIMIT orders default to `timeInForce: 'GTX'` (post only). Pass `{ timeInForce: 'GTC' }` for a normal limit order.
+- USDⓈ-M conditional orders (`STOP`, `STOP_MARKET`, `TAKE_PROFIT`, `TAKE_PROFIT_MARKET`, `TRAILING_STOP_MARKET`) are routed by `futuresOrder` to the algo order endpoint and return an `algoId` instead of an `orderId`. Query and cancel them with `futuresAlgoOrderStatus` / `futuresCancelAlgoOrder`, or pass `{ conditional: true }` to `futuresOrderStatus` / `futuresCancel` / `futuresOpenOrders` / `futuresCancelAll`.
+- Reading an order immediately after creating it can return `-2013 Order does not exist`; retry after a short delay.
+
+## Examples
+
+### Spot
+
+```js
+const ticker = await binance.prices('BTCUSDT');          // { BTCUSDT: 46572.19 }
+const book = await binance.depth('BTCUSDT', 10);
+const candles = await binance.candlesticks('BTCUSDT', '1m', { limit: 100 });
+const balances = await binance.balance();                // { BTC: { available, onOrder }, ... }
+
+const order = await binance.buy('BTCUSDT', 0.001, 40000);            // limit buy
+await binance.orderStatus('BTCUSDT', order.orderId);
+await binance.cancel('BTCUSDT', order.orderId);
+await binance.marketBuy('BTCUSDT', 0.001);
+await binance.marketBuyWithCost('BTCUSDT', 20);                      // spend 20 USDT
+await binance.order('STOP_LOSS_LIMIT', 'SELL', 'BTCUSDT', 0.001, 39000, { stopPrice: 39500 });
+await binance.order('LIMIT', 'BUY', 'BTCUSDT', 0.001, 40000, { test: true }); // validate only
+
+// order lists
+await binance.ocoOrder('SELL', 'BTCUSDT', 0.001, {
+    aboveType: 'LIMIT_MAKER', abovePrice: 52000,
+    belowType: 'STOP_LOSS_LIMIT', belowPrice: 41000, belowStopPrice: 41000, belowTimeInForce: 'GTC',
+});
+await binance.otoOrder('BTCUSDT', {
+    workingType: 'LIMIT', workingSide: 'BUY', workingPrice: 40000, workingQuantity: 0.001, workingTimeInForce: 'GTC',
+    pendingType: 'LIMIT', pendingSide: 'SELL', pendingPrice: 52000, pendingQuantity: 0.001, pendingTimeInForce: 'GTC',
+});
+
+// amend / replace
+await binance.amendOrderKeepPriority('BTCUSDT', 0.0005, { orderId: order.orderId });
+await binance.cancelReplace('BTCUSDT', 'BUY', 'LIMIT', 'STOP_ON_FAILURE', { cancelOrderId: order.orderId, quantity: 0.001, price: 40100 });
+```
+
+### USDⓈ-M futures
+
+```js
+await binance.futuresLeverage('BTCUSDT', 10);
+await binance.futuresMarginType('BTCUSDT', 'ISOLATED');
+const prices = await binance.futuresPrices('BTCUSDT');
+const positions = await binance.futuresPositionRisk({ symbol: 'BTCUSDT' });
+
+await binance.futuresMarketBuy('BTCUSDT', 0.003);
+await binance.futuresMarketSell('BTCUSDT', 0.003, { reduceOnly: true });
+const limit = await binance.futuresLimitOrder('BUY', 'BTCUSDT', 0.003, 40000, { timeInForce: 'GTC' });
+await binance.futuresModifyOrder('BTCUSDT', 'BUY', 0.004, 40000, { orderId: limit.orderId });
+await binance.futuresCancel('BTCUSDT', limit.orderId);
+
+// conditional (algo) orders
+const stop = await binance.futuresOrder('STOP_MARKET', 'SELL', 'BTCUSDT', 0.003, undefined, { stopPrice: 39000 });
+await binance.futuresAlgoOrderStatus('BTCUSDT', { algoId: stop.algoId });
+await binance.futuresCancelAlgoOrder('BTCUSDT', stop.algoId);
+
+// batch
+await binance.futuresMultipleOrders([
+    { symbol: 'BTCUSDT', side: 'BUY', type: 'LIMIT', quantity: '0.003', price: '40000', timeInForce: 'GTC' },
+    { symbol: 'BTCUSDT', side: 'SELL', type: 'LIMIT', quantity: '0.003', price: '52000', timeInForce: 'GTC' },
+]);
+```
+
+### COIN-M futures
+
+```js
+await binance.deliveryMarketBuy('BTCUSD_PERP', 1);                    // quantity is in contracts
+await binance.deliveryBuy('BTCUSD_PERP', 1, 40000, { timeInForce: 'GTC' });
+await binance.deliveryCancelAll('BTCUSD_PERP');
+await binance.deliveryAlgoOrder('STOP_MARKET', 'SELL', 'BTCUSD_PERP', 1, undefined, { stopPrice: 39000 });
+```
+
+### Margin and wallet (production only)
+
+```js
+await binance.mgBuy('BTCUSDT', 0.001, 40000);                         // cross margin
+await binance.mgBuy('BTCUSDT', 0.001, 40000, {}, 'TRUE');             // isolated margin
+await binance.mgBorrow('USDT', 100);
+await binance.mgRepay('USDT', 100);
+await binance.mgTransferMainToMargin('USDT', 100);
+await binance.universalTransfer('MAIN_UMFUTURE', 'USDT', 100);
+await binance.withdraw('USDT', '<address>', 10, undefined, undefined, { network: 'TRX' });
+```
+
+### WebSocket streams
+
+Stream methods take a callback and reconnect automatically. They return the websocket url, which is the key to pass to `binance.terminate(url)` (or `futuresTerminate` / `deliveryTerminate`) to close the stream.
+
+```js
+binance.tradesStream('BTCUSDT', trade => console.log(trade));
+binance.candlesticksStream(['BTCUSDT', 'ETHUSDT'], '1m', candle => console.log(candle));
+binance.depthCacheStream('BTCUSDT', (symbol, depth) => {
+    const bids = binance.sortBids(depth.bids);
+    const asks = binance.sortAsks(depth.asks);
+});
+binance.futuresAggTradeStream('BTCUSDT', console.log);
+binance.futuresMarkPriceStream('BTCUSDT', console.log);
+binance.deliveryBookTickerStream('BTCUSD_PERP', console.log);
+```
+
+USDⓈ-M streams are split by Binance into public, market and private endpoints; `futuresSubscribe` throws if one call mixes categories (for example `@depth` with `@aggTrade`).
+
+### User data streams (authenticated)
+
+```js
+// spot: all_updates, balance, execution, subscribed, list_status
+binance.userData(
+    event => console.log(event.e),          // executionReport, outboundAccountPosition, balanceUpdate, listStatus
+    undefined,
+    undefined,
+    () => console.log('subscribed'),
+);
+
+// USDⓈ-M: all_updates, margin_call, account_update, order_update, subscribed, account_config_update, algo_update
+binance.userFutureData(
+    undefined,
+    undefined,
+    account => console.log(account),
+    order => console.log(order.order.orderStatus),   // ORDER_TRADE_UPDATE and TRADE_LITE
+    () => console.log('subscribed'),
+    undefined,
+    algo => console.log(algo.order.algoStatus),      // ALGO_UPDATE (conditional orders)
+);
+
+// COIN-M: margin_call, account_update, order_update, subscribed, account_config_update
+binance.userDeliveryData(undefined, console.log, console.log);
+```
+
+The spot stream authenticates over the WebSocket API (`userDataStream.subscribe.signature`) and needs no keepalive. Futures streams use a listenKey that the library renews every 30 minutes and replaces when it expires. If authentication fails the library logs the error and stops retrying.
+
+### Spot WebSocket API (request/response)
+
+```js
+await binance.wsTime();
+await binance.wsAccount();
+const o = await binance.wsOrder('LIMIT', 'BUY', 'BTCUSDT', 0.001, 40000);
+await binance.wsCancel('BTCUSDT', o.orderId);
+await binance.wsApiRequest('avgPrice', { symbol: 'BTCUSDT' });                      // any public method
+await binance.wsApiRequest('myTrades', { symbol: 'BTCUSDT' }, { signed: true });    // any signed method
+```
+
+`wsSessionLogon()` only works with Ed25519 keys; with HMAC or RSA keys each signed request is signed individually, which the `ws*` methods do for you.
+
+### Calling an endpoint the library does not wrap
+
+```js
+await binance.publicSpotRequest('v3/ticker/price', { symbol: 'BTCUSDT' });
+await binance.privateSpotRequest('v3/order', { symbol: 'BTCUSDT', orderId: 1 }, 'DELETE');
+await binance.privateSapiRequest('v1/capital/config/getall');
+await binance.publicFuturesRequest('v1/premiumIndex', { symbol: 'BTCUSDT' });
+await binance.privateFuturesRequest('v1/leverage', { symbol: 'BTCUSDT', leverage: 5 }, 'POST');
+await binance.privateDeliveryRequest('v1/account');
+```
+
+Paths are relative to `/api/`, `/sapi/`, `/fapi/` and `/dapi/`. Signed requests get `timestamp`, `recvWindow` and `signature` added automatically.
+
+## Method signatures
+
+Taken from `src/node-binance-api.ts`. `Dict` is `Record<string, any>`; `Callback` is `(...args: any[]) => any`. Response and enum types are exported from the package (`Order`, `FuturesOrder`, `Candle`, `Interval`, `OrderType`, `OrderSide`, ...).
+
+### Spot REST
+
+```ts
+order(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<Order>
+ocoOrder(side: OrderSide, symbol: string, quantity: number, params: Dict = {}): Promise<OCOOrder>
+buy(symbol: string, quantity: number, price: number, flags = {})
+sell(symbol: string, quantity: number, price: number, flags = {})
+marketBuy(symbol: string, quantity: number, params: Dict = {})
+limitOrder(side: OrderSide, symbol: string, quantity: number, price: number, params: Dict = {})
+marketBuyWithCost(symbol: string, cost: number, params: Dict = {})
+marketSell(symbol: string, quantity: number, params: Dict = {})
+marketSellWithCost(symbol: string, cost: number, params: Dict = {})
+cancel(symbol: string, orderid: number | string, params: Dict = {}): Promise<CancelOrder>
+cancelAll(symbol: string, params: Dict = {}): Promise<CancelOrder>
+orderStatus(symbol: string, orderid?: number | string, flags = {})
+openOrders(symbol?: string, params: Dict = {}): Promise<QueryOrder[]>
+cancelAllOrders(symbol: string, params: Dict = {})
+allOrders(symbol: string, params: Dict = {}): Promise<QueryOrder[]>
+cancelReplace(symbol: string, side: OrderSide, type: OrderType, cancelReplaceMode = 'STOP_ON_FAILURE', params: Dict = {})
+amendOrderKeepPriority(symbol: string, newQty: number | string, params: Dict = {})
+orderAmendments(symbol: string, orderId: number | string, params: Dict = {})
+orderList(kind: 'oco' | 'oto' | 'otoco' | 'opo' | 'opoco', symbol: string, params: Dict = {})
+otoOrder(symbol: string, params: Dict = {})
+otocoOrder(symbol: string, params: Dict = {})
+opoOrder(symbol: string, params: Dict = {})
+opocoOrder(symbol: string, params: Dict = {})
+cancelOrderList(symbol: string, params: Dict = {})
+orderListStatus(params: Dict = {})
+allOrderLists(params: Dict = {})
+openOrderLists(params: Dict = {})
+sorOrder(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {})
+accountCommission(symbol: string, params: Dict = {})
+myPreventedMatches(symbol: string, params: Dict = {})
+myAllocations(symbol: string, params: Dict = {})
+myFilters(symbol: string, params: Dict = {})
+orderRateLimit(params: Dict = {})
+uiKlines(symbol: string, interval: Interval = '5m', params: Dict = {}): Promise<Candle[]>
+rollingTicker(symbols: string | string[], params: Dict = {})
+tradingDayTicker(symbols: string | string[], params: Dict = {})
+executionRules(params: Dict = {})
+referencePrice(symbol: string, params: Dict = {})
+referencePriceCalculation(symbol: string, params: Dict = {})
+historicalBlockTrades(symbol: string, fromId: number | string = 0, params: Dict = {})
+time()
+klineData(symbol, interval, ticks)
+depth(symbol: string, limit = 100): Promise<OrderBook>
+avgPrice(symbol: string, params: Dict = {})
+tickerPrice(symbol?: string, symbols?: string[], options: Dict = {}): Promise<any>
+prevDay(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats>
+ticker24h(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats>
+dailyStats(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats>
+exchangeInfo()
+account(params: Dict = {}): Promise<Account>
+balance(params: Dict = {})
+trades(symbol: string, params: Dict = {}): Promise<MyTrade[]>
+myTrades(symbol: string, params: Dict = {}): Promise<MyTrade[]>
+useServerTime()
+ping()
+aggTrades(symbol: string, params: Dict = {}): Promise<AggregatedTrade[]>
+recentTrades(symbol: string, limit = 500, params: Dict = {}): Promise<Trade[]>
+historicalTrades(symbol: string, limit = 500, fromId?: number, params: Dict = {}): Promise<Trade[]>
+candlesticks(symbol: string, interval: Interval = '5m', params: Dict = {}): Promise<Candle[]>
+candles(symbol: string, interval: Interval = '5m', params: Dict = {}): Promise<Candle[]>
+```
+
+### Wallet, margin and transfers
+
+```ts
+marginOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {})
+universalTransfer(type: string, asset: string, amount: number)
+dustLog()
+dustTransfer(assets)
+assetDividendRecord(params: Dict = {})
+systemStatus(params: Dict = {})
+withdraw(coin: string, address: string, amount: number, addressTag?: string, name?: string, params: Dict = {}): Promise<WithdrawResponse>
+withdrawHistory(params: Dict = {}): Promise<WithdrawHistoryResponse>
+depositHistory(asset?: string, params: Dict = {}): Promise<DepositHistoryResponse>
+depositAddress(asset: string, params: Dict = {}): Promise<DepositAddress>
+depositAddressList(asset: string, params: Dict = {})
+accountStatus(params: Dict = {})
+apiPermission(params: Dict = {})
+tradeFee(symbol?: string)
+assetDetail(params: Dict = {})
+lending(params: Dict = {})
+mgOrder(type: OrderType, side: string, symbol: string, quantity: number, price: number, params: Dict = {}, isIsolated = 'FALSE')
+mgBuy(symbol: string, quantity: number, price: number, params: Dict = {}, isIsolated = 'FALSE')
+mgSell(symbol: string, quantity: number, price: number, flags: Dict = {}, isIsolated = 'FALSE')
+mgMarketBuy(symbol: string, quantity: number, params: Dict = {}, isIsolated = 'FALSE')
+mgMarketSell(symbol: string, quantity: number, params: Dict = {}, isIsolated = 'FALSE')
+mgCancel(symbol: string, orderid: number | string, isIsolated = 'FALSE'): Promise<CancelOrder>
+mgAllOrders(symbol: string, params: Dict = {}): Promise<Order[]>
+mgOrderStatus(symbol: string, orderid: number | string, flags = {}): Promise<Order>
+mgOpenOrders(symbol?: string, params: Dict = {}): Promise<Order[]>
+mgCancelOrders(symbol: string, params: Dict = {})
+mgTransferMainToMargin(asset: string, amount: number, params: Dict = {})
+mgTransferMarginToMain(asset: string, amount: number, params: Dict = {})
+mgTrades(symbol: string, params: Dict = {}): Promise<MyTrade[]>
+transferMainToFutures(asset: string, amount: number)
+transferFuturesToMain(asset: string, amount: number)
+transferMainToDelivery(asset: string, amount: number)
+transferDeliveryToMain(asset: string, amount: number)
+maxTransferable(asset: string)
+mgBorrow(asset: string, amount: number, isIsolated = 'FALSE', symbol?: string, params: Dict = {})
+mgQueryLoan(asset: string, options: Dict = {})
+mgQueryRepay(asset: string, params: Dict = {})
+mgRepay(asset: string, amount: number, isIsolated = 'FALSE', symbol?: string, params: Dict = {})
+mgAccount(isIsolated = false, params: Dict = {})
+maxBorrowable(asset: string, params: Dict = {})
+```
+
+### USDⓈ-M futures REST
+
+```ts
+futuresOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesOrder>
+futuresAlgoOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesAlgoOrder>
+futuresPing(params: Dict = {})
+futuresTime(params: Dict = {})
+futuresExchangeInfo(params: Dict = {})
+futuresSymbolConfig(params: Dict = {}): Promise<SymbolConfig[]>
+futuresDaily(symbol?: string, params: Dict = {}): Promise<DailyStats | DailyStats[]>
+futuresOpenInterest(symbol: string, params: Dict = {}): Promise<OpenInterest>
+futuresCandles(symbol: string, interval: Interval = "30m", params: Dict = {}): Promise<Candle[]>
+futuresCandlesticks(symbol: string, interval: Interval = "30m", params: Dict = {}): Promise<Candle[]>
+futuresMarkPrice(symbol?: string, params: Dict = {}): Promise<PremiumIndex | PremiumIndex[]>
+futuresTrades(symbol: string, params: Dict = {}): Promise<Trade[]>
+futuresHistoricalTrades(symbol: string, params: Dict = {}): Promise<Trade[]>
+futuresAggTrades(symbol: string, params: Dict = {}): Promise<AggregatedTrade[]>
+futuresForceOrders(params: Dict = {}): Promise<Order[]>
+futuresDeleverageQuantile(params: Dict = {})
+futuresUserTrades(symbol: string, params: Dict = {}): Promise<FuturesUserTrade[]>
+futuresPositionRisk(params: Dict = {}, useV2 = false): Promise<PositionRisk[]>
+futuresPositionRiskV2(params: Dict = {}): Promise<PositionRisk[]>
+futuresFundingRate(symbol: string, params: Dict = {}): Promise<FundingRate[]>
+futuresLeverageBracket(symbol?: string, params: Dict = {})
+futuresTradingStatus(symbol?: string, params: Dict = {})
+futuresCommissionRate(symbol?: string, params: Dict = {})
+futuresLeverage(symbol: string, leverage: number, params: Dict = {})
+futuresMarginType(symbol: string, marginType: string, params: Dict = {})
+futuresPositionMargin(symbol: string, amount: number, type = 1, params: Dict = {})
+futuresPositionMarginHistory(symbol: string, params: Dict = {})
+futuresIncome(params: Dict = {})
+futuresBalance(params: Dict = {}): Promise<FuturesBalance[]>
+futuresAccount(params: Dict = {}): Promise<FuturesAccountInfo>
+futuresDepth(symbol: string, params: Dict = {}): Promise<OrderBook>
+futuresQuote(symbol?: string, params: Dict = {})
+futuresBookTicker(symbol?: string, params: Dict = {})
+futuresBuy(symbol: string, quantity: number, price: number, params: Dict = {})
+futuresSell(symbol: string, quantity: number, price: number, params: Dict = {})
+futuresMarketBuy(symbol: string, quantity: number, params: Dict = {})
+futuresLimitOrder(side: OrderSide, symbol: string, quantity: number, price: number, params: Dict = {})
+futuresMarketSell(symbol: string, quantity: number, params: Dict = {})
+futuresMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]>
+futuresCancelMultipleOrders(symbol: string, params: Dict = {}): Promise<(FuturesOrder | Response)[]>
+futuresOrderStatus(symbol: string, params: Dict = {}): Promise<FuturesOrder>
+futuresAlgoOrderStatus(symbol: string, params: Dict = {}): Promise<FuturesAlgoOrder>
+futuresCancel(symbol: string, orderId?: number | string, params: Dict = {}): Promise<CancelOrder>
+futuresCancelAlgoOrder(symbol: string, orderId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder>
+futuresCancelAll(symbol: string, params: Dict = {}): Promise<Response>
+futuresCancelAllAlgo(symbol: string, params: Dict = {}): Promise<Response>
+futuresCountdownCancelAll(symbol, countdownTime = 0, params: Dict = {})
+futuresOpenOrders(symbol?: string, params: Dict = {}): Promise<FuturesOrder[]>
+futuresOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]>
+futuresAllOrders(symbol?: string, params: Dict = {}): Promise<FuturesOrder[]>
+futuresAllAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]>
+futuresPositionSideDual(params: Dict = {})
+futuresChangePositionSideDual(dualSidePosition, params: Dict = {})
+futuresTransferAsset(asset: string, amount: number, type: string, params: Dict = {})
+futuresHistDataLink(symbol?: string, params: Dict = {})
+futuresTradeDownloadLink(downloadId)
+futuresModifyOrder(symbol: string, side: string, quantity: number, price: number, params: Dict = {}): Promise<FuturesOrder>
+futuresModifyMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]>
+futuresOrderAmendment(symbol: string, params: Dict = {})
+futuresTestOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {})
+futuresOpenOrder(symbol: string, params: Dict = {}): Promise<FuturesOrder>
+futuresOrderRateLimit(params: Dict = {})
+futuresMultiAssetsMargin(params: Dict = {})
+futuresChangeMultiAssetsMargin(multiAssetsMargin: boolean | string, params: Dict = {})
+futuresAccountConfig(params: Dict = {})
+futuresFeeBurn(params: Dict = {})
+futuresChangeFeeBurn(feeBurn: boolean | string, params: Dict = {})
+futuresSymbolAdlRisk(symbol?: string, params: Dict = {})
+futuresFundingInfo(params: Dict = {})
+futuresContinuousKlines(pair: string, contractType = 'PERPETUAL', interval: Interval = '30m', params: Dict = {})
+futuresIndexPriceKlines(pair: string, interval: Interval = '30m', params: Dict = {})
+futuresMarkPriceKlines(symbol: string, interval: Interval = '30m', params: Dict = {})
+futuresPremiumIndexKlines(symbol: string, interval: Interval = '30m', params: Dict = {})
+futuresRpiDepth(symbol: string, params: Dict = {})
+futuresConstituents(symbol: string, params: Dict = {})
+futuresIndexInfo(symbol?: string, params: Dict = {})
+futuresAssetIndex(symbol?: string, params: Dict = {})
+futuresInsuranceBalance(symbol?: string, params: Dict = {})
+futuresTradingSchedule(params: Dict = {})
+futuresConvertExchangeInfo(params: Dict = {})
+futuresConvertGetQuote(fromAsset: string, toAsset: string, params: Dict = {})
+futuresConvertAcceptQuote(quoteId: string, params: Dict = {})
+futuresConvertOrderStatus(params: Dict = {})
+futuresOpenInterestHist(symbol: string, period = '5m', params: Dict = {})
+futuresTopLongShortAccountRatio(symbol: string, period = '5m', params: Dict = {})
+futuresTopLongShortPositionRatio(symbol: string, period = '5m', params: Dict = {})
+futuresGlobalLongShortAccountRatio(symbol: string, period = '5m', params: Dict = {})
+futuresTakerLongShortRatio(symbol: string, period = '5m', params: Dict = {})
+futuresBasis(pair: string, contractType = 'PERPETUAL', period = '5m', params: Dict = {})
+futuresDeliveryPrice(pair: string, params: Dict = {})
+```
+
+### COIN-M futures REST
+
+```ts
+deliveryOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesOrder>
+deliveryPing(params: Dict = {})
+deliveryTime(params: Dict = {})
+deliveryExchangeInfo(params: Dict = {})
+deliveryPrices(params: Dict = {})
+deliveryDaily(symbol?: string, params: Dict = {})
+deliveryOpenInterest(symbol: string, params: Dict = {})
+deliveryCandles(symbol: string, interval: Interval = "30m", params: Dict = {}): Promise<Candle[]>
+deliveryContinuousKlines(pair: string, contractType = "CURRENT_QUARTER", interval: Interval = "30m", params: Dict = {})
+deliveryIndexKlines(pair: string, interval: Interval = "30m", params: Dict = {})
+deliveryMarkPriceKlines(symbol: string, interval: Interval = "30m", params: Dict = {})
+deliveryMarkPrice(symbol?: string, params: Dict = {})
+deliveryTrades(symbol: string, params: Dict = {})
+deliveryHistoricalTrades(symbol: string, params: Dict = {})
+deliveryAggTrades(symbol: string, params: Dict = {})
+deliveryUserTrades(symbol: string, params: Dict = {})
+deliveryCommissionRate(symbol: string, params: Dict = {})
+deliveryLiquidationOrders(symbol?: string, params: Dict = {})
+deliveryPositionRisk(params: Dict = {})
+deliveryLeverageBracket(symbol?: string, params: Dict = {})
+deliveryLeverageBracketSymbols(symbol?: string, params: Dict = {})
+deliveryLeverage(symbol: string, leverage: number, params: Dict = {})
+deliveryMarginType(symbol: string, marginType: string, params: Dict = {})
+deliveryPositionMargin(symbol: string, amount: number, type = 1, params: Dict = {})
+deliveryPositionMarginHistory(symbol: string, params: Dict = {})
+deliveryIncome(params: Dict = {})
+deliveryBalance(params: Dict = {})
+deliveryAccount(params: Dict = {})
+deliveryDepth(symbol: string, params: Dict = {}): Promise<OrderBook>
+deliveryQuote(symbol?: string, params: Dict = {})
+deliveryBuy(symbol: string, quantity: number, price: number, params: Dict = {})
+deliverySell(symbol: string, quantity: number, price: number, params: Dict = {})
+deliveryMarketBuy(symbol: string, quantity: number, params: Dict = {})
+deliveryMarketSell(symbol: string, quantity: number, params: Dict = {})
+deliveryOrderStatus(symbol: string, params: Dict = {})
+deliveryCancel(symbol: string, params: Dict = {})
+deliveryCancelAll(symbol: string, params: Dict = {})
+deliveryCountdownCancelAll(symbol: string, countdownTime = 0, params: Dict = {})
+deliveryOpenOrders(symbol?: string, params: Dict = {})
+deliveryAllOrders(symbol?: string, params: Dict = {})
+deliveryPositionSideDual(params: Dict = {})
+deliveryChangePositionSideDual(dualSidePosition, params: Dict = {})
+deliveryAlgoOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesAlgoOrder>
+deliveryAlgoOrderStatus(params: Dict = {}): Promise<FuturesAlgoOrder>
+deliveryCancelAlgoOrder(algoId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder>
+deliveryCancelAllAlgo(symbol: string, params: Dict = {})
+deliveryOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]>
+deliveryAllAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]>
+deliveryModifyOrder(symbol: string, side: string, params: Dict = {}): Promise<FuturesOrder>
+deliveryModifyMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]>
+deliveryMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]>
+deliveryCancelMultipleOrders(symbol: string, params: Dict = {})
+deliveryOrderAmendment(symbol: string, params: Dict = {})
+deliveryOpenOrder(symbol: string, params: Dict = {}): Promise<FuturesOrder>
+deliveryForceOrders(params: Dict = {})
+deliveryDeleverageQuantile(params: Dict = {})
+deliveryFundingInfo(params: Dict = {})
+deliveryFundingRate(symbol: string, params: Dict = {})
+deliveryPremiumIndexKlines(symbol: string, interval: Interval = '30m', params: Dict = {})
+deliveryConstituents(symbol: string, params: Dict = {})
+```
+
+### Spot WebSocket API
+
+```ts
+wsSessionLogon(connectionId = 'wsApi')
+wsSessionStatus(connectionId = 'wsApi')
+wsSessionLogout(connectionId = 'wsApi')
+wsPing()
+wsTime()
+wsExchangeInfo(params: Dict = {})
+wsDepth(symbol: string, limit = 100, params: Dict = {})
+wsTickerPrice(symbol?: string, params: Dict = {})
+wsOrder(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {})
+wsCancel(symbol: string, orderId?: number | string, params: Dict = {})
+wsCancelAll(symbol: string, params: Dict = {})
+wsCancelReplace(symbol: string, side: OrderSide, type: OrderType, cancelReplaceMode = 'STOP_ON_FAILURE', params: Dict = {})
+wsAmendOrderKeepPriority(symbol: string, newQty: number | string, params: Dict = {})
+wsOrderStatus(symbol: string, orderId?: number | string, params: Dict = {})
+wsOpenOrders(symbol?: string, params: Dict = {})
+wsAllOrders(symbol: string, params: Dict = {})
+wsMyTrades(symbol: string, params: Dict = {})
+wsAccount(params: Dict = {})
+```
+
+### WebSocket streams
+
+```ts
+spotGetDataStream(params: Dict = {})
+spotKeepDataStream()
+spotCloseDataStream(subscriptionId: number | undefined = undefined, params: Dict = {})
+futuresGetDataStream(params: Dict = {})
+futuresKeepDataStream(params: Dict = {})
+futuresCloseDataStream(params: Dict = {})
+deliveryGetDataStream(params: Dict = {})
+deliveryKeepDataStream(params: Dict = {})
+deliveryCloseDataStream(params: Dict = {})
+futuresAggTradeStream(symbols: string[] | string, callback: Callback)
+futuresMarkPriceStream(symbol?: string, callback = console.log, speed = '@1s')
+futuresLiquidationStream(symbol?: string, callback = console.log)
+futuresTickerStream(symbol?: string, callback = console.log)
+futuresMiniTickerStream(symbol?: string, callback: Callback = console.log)
+futuresBookTickerStream(symbol?: string, callback = console.log)
+futuresChart(symbols: string[] | string, interval: Interval, callback: Callback, limit = 500)
+futuresCandlesticksStream(symbols: string[] | string, interval: Interval, callback: Callback)
+deliveryAggTradeStream(symbols: string[] | string, callback: Callback)
+deliveryMarkPriceStream(symbol?: string, callback = console.log, speed = '@1s')
+deliveryLiquidationStream(symbol?: string, callback = console.log)
+deliveryTickerStream(symbol?: string, callback = console.log)
+deliveryMiniTickerStream(symbol?: string, callback = console.log)
+deliveryBookTickerStream(symbol?: string, callback = console.log)
+deliveryChart(symbols: string[] | string, interval: Interval, callback: Callback, limit = 500)
+deliveryCandlesticks(symbols: string[] | string, interval: Interval, callback: Callback)
+userData(all_updates_callback?: Callback, balance_callback?: Callback, execution_callback?: Callback, subscribed_callback?: Callback, list_status_callback?: Callback)
+userMarginData(all_updates_callback?: Callback, balance_callback?: Callback, execution_callback?: Callback, subscribed_callback?: Callback, list_status_callback?: Callback)
+userDeliveryData(margin_call_callback?: Callback, account_update_callback?: Callback, order_update_callback?: Callback, subscribed_callback?: Callback, account_config_update_callback?: Callback)
+userFutureData(all_updates_callback?: Callback, margin_call_callback?: Callback, account_update_callback?: Callback, order_update_callback?: Callback, subscribed_callback?: Callback, account_config_update_callback?: Callback, algo_update_callback?: Callback)
+depthStream(symbols: string[] | string, callback: Callback)
+depthCacheStream(symbols: string[] | string, callback: Callback, limit = 500)
+depthCacheStaggered(symbols: string[] | string, callback: Callback, limit = 100, stagger = 200)
+aggTradesStream(symbols: string[] | string, callback: Callback)
+referencePriceStream(symbols: string[] | string, callback: Callback)
+blockTradeStream(symbols: string[] | string, callback: Callback)
+tradesStream(symbols: string[] | string, callback: Callback)
+chart(symbols: string[] | string, interval: Interval, callback: Callback, limit = 500)
+candlesticksStream(symbols: string[] | string, interval: Interval, callback: Callback)
+miniTicker(callback)
+bookTickersStream(symbol: string | string[], callback = console.log)
+prevDayStream(symbols: string[] | string | undefined, callback?: Callback, singleCallback?: Callback)
+```
+
+### Low-level requests (call any endpoint)
+
+```ts
+publicRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET')
+publicFuturesRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET')
+publicDeliveryRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET')
+marketDataFuturesRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET')
+marketDataDeliveryRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET')
+privateFuturesRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET'): Promise<any>
+privateDeliveryRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET'): Promise<any>
+futuresRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET', isPrivate = false)
+apiRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET')
+publicSpotRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET')
+privateSpotRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET', noDataInSignature = false)
+privateSapiRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET', noDataInSignature = false)
+signedRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET', noDataInSignature = false)
+subscribe(endpoint: string, callback: Callback, reconnect?: Callback, opened_callback?: Callback)
+subscribeCombined(streams: any, callback: Callback, reconnect?: Callback, opened_callback?: Callback)
+terminate(endpoint: string, reconnect = false)
+connectWsApi(connectionId: string, messageHandler: Callback, reconnect?: Callback)
+sendWsApiRequest(connectionId: string, method: string, params: any = {}): Promise<any>
+terminateWsApi(connectionId: string, reconnect = false)
+wsApiRequest(method: string, params: Dict = {}, options: { signed?: boolean, apiKey?: boolean, connectionId?: string } = {}): Promise<any>
+futuresSubscribeSingle(endpoint: string, callback: Callback, params: Dict = {})
+futuresSubscribe(streams, callback: Callback, params: Dict = {})
+futuresTerminate(endpoint: string, reconnect = false)
+deliverySubscribeSingle(endpoint: string, callback: Callback, params: Dict = {})
+deliverySubscribe(streams, callback: Callback, params: Dict = {})
+deliveryTerminate(endpoint: string, reconnect = false)
+```
+
+### Local helpers (no network)
+
+```ts
+getDepthCache(symbol: string)
+depthVolume(symbol: string)
+isArrayUnique(array: any[])
+getPrecision(float: number)
+roundStep(qty, stepSize)
+roundTicks(price, tickSize)
+percent(min, max, width = 100)
+sum(array)
+reverse(object)
+array(obj)
+sortBids(symbol: string, max = Infinity, baseValue?: string)
+sortAsks(symbol: string, max = Infinity, baseValue?: string)
+first(object)
+last(object)
+slice(object, start = 0)
+min(object)
+max(object)
+setOption(key, value)
+getFuturesSubscriptions()
+getDeliverySubscriptions()
+getSubscriptions()
+clearDepthCache(symbols: string[] | string)
+```
+
+## Endpoint map
+
+Which Binance endpoint each method calls.
+
+### Spot REST API (`/api`)
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `account` | GET | `/api/v3/account` |
+| `balance` | GET | `/api/v3/account` |
+| `accountCommission` | GET | `/api/v3/account/commission` |
+| `aggTrades` | GET | `/api/v3/aggTrades` |
+| `allOrderLists` | GET | `/api/v3/allOrderList` |
+| `allOrders` | GET | `/api/v3/allOrders` |
+| `avgPrice` | GET | `/api/v3/avgPrice` |
+| `depth` | GET | `/api/v3/depth` |
+| `exchangeInfo` | GET | `/api/v3/exchangeInfo` |
+| `executionRules` | GET | `/api/v3/executionRules` |
+| `historicalBlockTrades` | GET | `/api/v3/historicalBlockTrades` |
+| `historicalTrades` | GET | `/api/v3/historicalTrades` |
+| `candlesticks` | GET | `/api/v3/klines` |
+| `myAllocations` | GET | `/api/v3/myAllocations` |
+| `myFilters` | GET | `/api/v3/myFilters` |
+| `myPreventedMatches` | GET | `/api/v3/myPreventedMatches` |
+| `myTrades` | GET | `/api/v3/myTrades` |
+| `trades` | GET | `/api/v3/myTrades` |
+| `openOrderLists` | GET | `/api/v3/openOrderList` |
+| `cancelAll` | DELETE | `/api/v3/openOrders` |
+| `cancelAllOrders` | DELETE | `/api/v3/openOrders` |
+| `openOrders` | GET | `/api/v3/openOrders` |
+| `cancel` | DELETE | `/api/v3/order` |
+| `orderStatus` | GET | `/api/v3/order` |
+| `buy / sell / limitOrder` | POST | `/api/v3/order` |
+| `marketBuy / marketSell` | POST | `/api/v3/order` |
+| `marketBuyWithCost / marketSellWithCost` | POST | `/api/v3/order` |
+| `order` | POST | `/api/v3/order` |
+| `amendOrderKeepPriority` | PUT | `/api/v3/order/amend/keepPriority` |
+| `orderAmendments` | GET | `/api/v3/order/amendments` |
+| `cancelReplace` | POST | `/api/v3/order/cancelReplace` |
+| `order (params.test)` | POST | `/api/v3/order/test` |
+| `cancelOrderList` | DELETE | `/api/v3/orderList` |
+| `orderListStatus` | GET | `/api/v3/orderList` |
+| `ocoOrder` | POST | `/api/v3/orderList/oco` |
+| `order (type OCO)` | POST | `/api/v3/orderList/oco` |
+| `opoOrder` | POST | `/api/v3/orderList/opo` |
+| `opocoOrder` | POST | `/api/v3/orderList/opoco` |
+| `otoOrder` | POST | `/api/v3/orderList/oto` |
+| `otocoOrder` | POST | `/api/v3/orderList/otoco` |
+| `orderList` | POST | `/api/v3/orderList/{oco,oto,otoco,opo,opoco}` |
+| `ping` | GET | `/api/v3/ping` |
+| `orderRateLimit` | GET | `/api/v3/rateLimit/order` |
+| `referencePrice` | GET | `/api/v3/referencePrice` |
+| `referencePriceCalculation` | GET | `/api/v3/referencePrice/calculation` |
+| `sorOrder` | POST | `/api/v3/sor/order` |
+| `sorOrder (params.test)` | POST | `/api/v3/sor/order/test` |
+| `rollingTicker` | GET | `/api/v3/ticker` |
+| `dailyStats` | GET | `/api/v3/ticker/24hr` |
+| `prevDay` | GET | `/api/v3/ticker/24hr` |
+| `ticker24h` | GET | `/api/v3/ticker/24hr` |
+| `bookTickers` | GET | `/api/v3/ticker/bookTicker` |
+| `prices` | GET | `/api/v3/ticker/price` |
+| `tickerPrice` | GET | `/api/v3/ticker/price` |
+| `tradingDayTicker` | GET | `/api/v3/ticker/tradingDay` |
+| `time` | GET | `/api/v3/time` |
+| `useServerTime` | GET | `/api/v3/time` |
+| `recentTrades` | GET | `/api/v3/trades` |
+| `uiKlines` | GET | `/api/v3/uiKlines` |
+
+### Wallet, Margin and Transfers (`/sapi`)
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `apiPermission` | GET | `/sapi/v1/account/apiRestrictions` |
+| `accountStatus` | GET | `/sapi/v1/account/status` |
+| `assetDetail` | GET | `/sapi/v1/asset/assetDetail` |
+| `assetDividendRecord` | GET | `/sapi/v1/asset/assetDividend` |
+| `dustLog` | GET | `/sapi/v1/asset/dribblet` |
+| `dustTransfer` | POST | `/sapi/v1/asset/dust` |
+| `tradeFee` | GET | `/sapi/v1/asset/tradeFee` |
+| `mgTransferMainToMargin` | POST | `/sapi/v1/asset/transfer` |
+| `mgTransferMarginToMain` | POST | `/sapi/v1/asset/transfer` |
+| `universalTransfer` | POST | `/sapi/v1/asset/transfer` |
+| `depositAddress` | GET | `/sapi/v1/capital/deposit/address` |
+| `depositAddressList` | GET | `/sapi/v1/capital/deposit/address/list` |
+| `depositHistory` | GET | `/sapi/v1/capital/deposit/hisrec` |
+| `withdraw` | POST | `/sapi/v1/capital/withdraw/apply` |
+| `withdrawHistory` | GET | `/sapi/v1/capital/withdraw/history` |
+| `futuresHistDataLink` | GET | `/sapi/v1/futures/histDataLink` |
+| `futuresTransferAsset` | POST | `/sapi/v1/futures/transfer` |
+| `transferBetweenMainAndFutures` | POST | `/sapi/v1/futures/transfer` |
+| `transferMainToDelivery / transferDeliveryToMain` | POST | `/sapi/v1/futures/transfer` |
+| `transferMainToFutures / transferFuturesToMain` | POST | `/sapi/v1/futures/transfer` |
+| `mgAccount` | GET | `/sapi/v1/margin/account` |
+| `mgAllOrders` | GET | `/sapi/v1/margin/allOrders` |
+| `mgQueryLoan` | GET | `/sapi/v1/margin/borrow-repay` |
+| `mgQueryRepay` | GET | `/sapi/v1/margin/borrow-repay` |
+| `mgBorrow` | POST | `/sapi/v1/margin/borrow-repay` |
+| `mgRepay` | POST | `/sapi/v1/margin/borrow-repay` |
+| `mgAccount (isolated)` | GET | `/sapi/v1/margin/isolated/account` |
+| `maxBorrowable` | GET | `/sapi/v1/margin/maxBorrowable` |
+| `maxTransferable` | GET | `/sapi/v1/margin/maxTransferable` |
+| `mgTrades` | GET | `/sapi/v1/margin/myTrades` |
+| `mgCancelOrders` | DELETE | `/sapi/v1/margin/openOrders` |
+| `mgOpenOrders` | GET | `/sapi/v1/margin/openOrders` |
+| `mgCancel` | DELETE | `/sapi/v1/margin/order` |
+| `mgOrderStatus` | GET | `/sapi/v1/margin/order` |
+| `marginOrder / mgOrder` | POST | `/sapi/v1/margin/order` |
+| `mgBuy / mgSell / mgMarketBuy / mgMarketSell` | POST | `/sapi/v1/margin/order` |
+| `lending` | GET | `/sapi/v1/simple-earn/account` |
+| `systemStatus` | GET | `/sapi/v1/system/status` |
+| `userMarginData (listen token)` | POST | `/sapi/v1/userListenToken` |
+
+### USDⓈ-M Futures REST API (`/fapi`)
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `futuresAccountConfig` | GET | `/fapi/v1/accountConfig` |
+| `futuresDeleverageQuantile` | GET | `/fapi/v1/adlQuantile` |
+| `futuresAggTrades` | GET | `/fapi/v1/aggTrades` |
+| `futuresCancelAll` | DELETE | `/fapi/v1/algoOpenOrders` |
+| `futuresCancelAllAlgo` | DELETE | `/fapi/v1/algoOpenOrders` |
+| `futuresCancel` | DELETE | `/fapi/v1/algoOrder` |
+| `futuresCancelAlgoOrder` | DELETE | `/fapi/v1/algoOrder` |
+| `futuresAlgoOrderStatus` | GET | `/fapi/v1/algoOrder` |
+| `futuresOrderStatus` | GET | `/fapi/v1/algoOrder` |
+| `futuresAlgoOrder` | POST | `/fapi/v1/algoOrder` |
+| `futuresOrder` | POST | `/fapi/v1/algoOrder` |
+| `futuresAllAlgoOrders` | GET | `/fapi/v1/allAlgoOrders` |
+| `futuresCancelAll` | DELETE | `/fapi/v1/allOpenOrders` |
+| `futuresAllOrders` | GET | `/fapi/v1/allOrders` |
+| `futuresTradingStatus` | GET | `/fapi/v1/apiTradingStatus` |
+| `futuresAssetIndex` | GET | `/fapi/v1/assetIndex` |
+| `futuresCancelMultipleOrders` | DELETE | `/fapi/v1/batchOrders` |
+| `futuresMultipleOrders` | POST | `/fapi/v1/batchOrders` |
+| `futuresModifyMultipleOrders` | PUT | `/fapi/v1/batchOrders` |
+| `futuresCommissionRate` | GET | `/fapi/v1/commissionRate` |
+| `futuresConstituents` | GET | `/fapi/v1/constituents` |
+| `futuresContinuousKlines` | GET | `/fapi/v1/continuousKlines` |
+| `futuresConvertAcceptQuote` | POST | `/fapi/v1/convert/acceptQuote` |
+| `futuresConvertExchangeInfo` | GET | `/fapi/v1/convert/exchangeInfo` |
+| `futuresConvertGetQuote` | POST | `/fapi/v1/convert/getQuote` |
+| `futuresConvertOrderStatus` | GET | `/fapi/v1/convert/orderStatus` |
+| `futuresCountdownCancelAll` | POST | `/fapi/v1/countdownCancelAll` |
+| `futuresDepth` | GET | `/fapi/v1/depth` |
+| `futuresExchangeInfo` | GET | `/fapi/v1/exchangeInfo` |
+| `futuresFeeBurn` | GET | `/fapi/v1/feeBurn` |
+| `futuresChangeFeeBurn` | POST | `/fapi/v1/feeBurn` |
+| `futuresForceOrders` | GET | `/fapi/v1/forceOrders` |
+| `futuresFundingInfo` | GET | `/fapi/v1/fundingInfo` |
+| `futuresFundingRate` | GET | `/fapi/v1/fundingRate` |
+| `futuresHistoricalTrades` | GET | `/fapi/v1/historicalTrades` |
+| `futuresIncome` | GET | `/fapi/v1/income` |
+| `futuresIndexInfo` | GET | `/fapi/v1/indexInfo` |
+| `futuresIndexPriceKlines` | GET | `/fapi/v1/indexPriceKlines` |
+| `futuresInsuranceBalance` | GET | `/fapi/v1/insuranceBalance` |
+| `futuresCandles` | GET | `/fapi/v1/klines` |
+| `futuresCandlesticks` | GET | `/fapi/v1/klines` |
+| `futuresLeverage` | POST | `/fapi/v1/leverage` |
+| `futuresLeverageBracket` | GET | `/fapi/v1/leverageBracket` |
+| `futuresCloseDataStream` | DELETE | `/fapi/v1/listenKey` |
+| `futuresGetDataStream` | POST | `/fapi/v1/listenKey` |
+| `userFutureData (listen key)` | POST, PUT | `/fapi/v1/listenKey` |
+| `futuresKeepDataStream` | PUT | `/fapi/v1/listenKey` |
+| `futuresMarginType` | POST | `/fapi/v1/marginType` |
+| `futuresMarkPriceKlines` | GET | `/fapi/v1/markPriceKlines` |
+| `futuresMultiAssetsMargin` | GET | `/fapi/v1/multiAssetsMargin` |
+| `futuresChangeMultiAssetsMargin` | POST | `/fapi/v1/multiAssetsMargin` |
+| `futuresOpenAlgoOrders` | GET | `/fapi/v1/openAlgoOrders` |
+| `futuresOpenOrders` | GET | `/fapi/v1/openAlgoOrders` |
+| `futuresOpenInterest` | GET | `/fapi/v1/openInterest` |
+| `futuresOpenOrder` | GET | `/fapi/v1/openOrder` |
+| `futuresOpenOrders` | GET | `/fapi/v1/openOrders` |
+| `futuresCancel` | DELETE | `/fapi/v1/order` |
+| `futuresOrderStatus` | GET | `/fapi/v1/order` |
+| `futuresBuy / futuresSell / futuresLimitOrder` | POST | `/fapi/v1/order` |
+| `futuresMarketBuy / futuresMarketSell` | POST | `/fapi/v1/order` |
+| `futuresOrder` | POST | `/fapi/v1/order` |
+| `futuresModifyOrder` | PUT | `/fapi/v1/order` |
+| `futuresTestOrder` | POST | `/fapi/v1/order/test` |
+| `futuresOrderAmendment` | GET | `/fapi/v1/orderAmendment` |
+| `futuresPing` | GET | `/fapi/v1/ping` |
+| `futuresPositionMargin` | POST | `/fapi/v1/positionMargin` |
+| `futuresPositionMarginHistory` | GET | `/fapi/v1/positionMargin/history` |
+| `futuresPositionSideDual` | GET | `/fapi/v1/positionSide/dual` |
+| `futuresChangePositionSideDual` | POST | `/fapi/v1/positionSide/dual` |
+| `futuresMarkPrice` | GET | `/fapi/v1/premiumIndex` |
+| `futuresPremiumIndexKlines` | GET | `/fapi/v1/premiumIndexKlines` |
+| `futuresOrderRateLimit` | GET | `/fapi/v1/rateLimit/order` |
+| `futuresRpiDepth` | GET | `/fapi/v1/rpiDepth` |
+| `futuresSymbolAdlRisk` | GET | `/fapi/v1/symbolAdlRisk` |
+| `futuresSymbolConfig` | GET | `/fapi/v1/symbolConfig` |
+| `futuresDaily` | GET | `/fapi/v1/ticker/24hr` |
+| `futuresBookTicker` | GET | `/fapi/v1/ticker/bookTicker` |
+| `futuresQuote` | GET | `/fapi/v1/ticker/bookTicker` |
+| `futuresTime` | GET | `/fapi/v1/time` |
+| `futuresTradeDownloadLink` | GET | `/fapi/v1/trade/asyn/id` |
+| `futuresTrades` | GET | `/fapi/v1/trades` |
+| `futuresTradingSchedule` | GET | `/fapi/v1/tradingSchedule` |
+| `futuresUserTrades` | GET | `/fapi/v1/userTrades` |
+| `futuresBalance` | GET | `/fapi/v2/balance` |
+| `futuresPositionRisk (useV2) / futuresPositionRiskV2` | GET | `/fapi/v2/positionRisk` |
+| `futuresPrices` | GET | `/fapi/v2/ticker/price` |
+| `futuresAccount` | GET | `/fapi/v3/account` |
+| `futuresPositionRisk` | GET | `/fapi/v3/positionRisk` |
+
+### USDⓈ-M Futures statistics (`/futures/data`)
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `futuresBasis` | GET | `/futures/data/basis` |
+| `futuresDeliveryPrice` | GET | `/futures/data/delivery-price` |
+| `futuresGlobalLongShortAccountRatio` | GET | `/futures/data/globalLongShortAccountRatio` |
+| `futuresOpenInterestHist` | GET | `/futures/data/openInterestHist` |
+| `futuresTakerLongShortRatio` | GET | `/futures/data/takerlongshortRatio` |
+| `futuresTopLongShortAccountRatio` | GET | `/futures/data/topLongShortAccountRatio` |
+| `futuresTopLongShortPositionRatio` | GET | `/futures/data/topLongShortPositionRatio` |
+
+### COIN-M Futures REST API (`/dapi`)
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `deliveryAccount` | GET | `/dapi/v1/account` |
+| `deliveryDeleverageQuantile` | GET | `/dapi/v1/adlQuantile` |
+| `deliveryAggTrades` | GET | `/dapi/v1/aggTrades` |
+| `deliveryCancelAllAlgo` | DELETE | `/dapi/v1/algoOpenOrders` |
+| `deliveryCancelAlgoOrder` | DELETE | `/dapi/v1/algoOrder` |
+| `deliveryAlgoOrderStatus` | GET | `/dapi/v1/algoOrder` |
+| `deliveryAlgoOrder` | POST | `/dapi/v1/algoOrder` |
+| `deliveryAllAlgoOrders` | GET | `/dapi/v1/allAlgoOrders` |
+| `deliveryCancelAll` | DELETE | `/dapi/v1/allOpenOrders` |
+| `deliveryAllOrders` | GET | `/dapi/v1/allOrders` |
+| `deliveryBalance` | GET | `/dapi/v1/balance` |
+| `deliveryCancelMultipleOrders` | DELETE | `/dapi/v1/batchOrders` |
+| `deliveryMultipleOrders` | POST | `/dapi/v1/batchOrders` |
+| `deliveryModifyMultipleOrders` | PUT | `/dapi/v1/batchOrders` |
+| `deliveryCommissionRate` | GET | `/dapi/v1/commissionRate` |
+| `deliveryConstituents` | GET | `/dapi/v1/constituents` |
+| `deliveryContinuousKlines` | GET | `/dapi/v1/continuousKlines` |
+| `deliveryCountdownCancelAll` | POST | `/dapi/v1/countdownCancelAll` |
+| `deliveryDepth` | GET | `/dapi/v1/depth` |
+| `deliveryExchangeInfo` | GET | `/dapi/v1/exchangeInfo` |
+| `deliveryForceOrders` | GET | `/dapi/v1/forceOrders` |
+| `deliveryLiquidationOrders` | GET | `/dapi/v1/forceOrders` |
+| `deliveryFundingInfo` | GET | `/dapi/v1/fundingInfo` |
+| `deliveryFundingRate` | GET | `/dapi/v1/fundingRate` |
+| `deliveryHistoricalTrades` | GET | `/dapi/v1/historicalTrades` |
+| `deliveryIncome` | GET | `/dapi/v1/income` |
+| `deliveryIndexKlines` | GET | `/dapi/v1/indexPriceKlines` |
+| `deliveryCandles` | GET | `/dapi/v1/klines` |
+| `deliveryLeverage` | POST | `/dapi/v1/leverage` |
+| `deliveryLeverageBracket` | GET | `/dapi/v1/leverageBracket` |
+| `deliveryCloseDataStream` | DELETE | `/dapi/v1/listenKey` |
+| `deliveryGetDataStream` | POST | `/dapi/v1/listenKey` |
+| `userDeliveryData (listen key)` | POST, PUT | `/dapi/v1/listenKey` |
+| `deliveryKeepDataStream` | PUT | `/dapi/v1/listenKey` |
+| `deliveryMarginType` | POST | `/dapi/v1/marginType` |
+| `deliveryMarkPriceKlines` | GET | `/dapi/v1/markPriceKlines` |
+| `deliveryOpenAlgoOrders` | GET | `/dapi/v1/openAlgoOrders` |
+| `deliveryOpenInterest` | GET | `/dapi/v1/openInterest` |
+| `deliveryOpenOrder` | GET | `/dapi/v1/openOrder` |
+| `deliveryOpenOrders` | GET | `/dapi/v1/openOrders` |
+| `deliveryCancel` | DELETE | `/dapi/v1/order` |
+| `deliveryOrderStatus` | GET | `/dapi/v1/order` |
+| `deliveryBuy / deliverySell` | POST | `/dapi/v1/order` |
+| `deliveryMarketBuy / deliveryMarketSell` | POST | `/dapi/v1/order` |
+| `deliveryOrder` | POST | `/dapi/v1/order` |
+| `deliveryModifyOrder` | PUT | `/dapi/v1/order` |
+| `deliveryOrderAmendment` | GET | `/dapi/v1/orderAmendment` |
+| `deliveryPing` | GET | `/dapi/v1/ping` |
+| `deliveryPositionMargin` | POST | `/dapi/v1/positionMargin` |
+| `deliveryPositionMarginHistory` | GET | `/dapi/v1/positionMargin/history` |
+| `deliveryPositionRisk` | GET | `/dapi/v1/positionRisk` |
+| `deliveryPositionSideDual` | GET | `/dapi/v1/positionSide/dual` |
+| `deliveryChangePositionSideDual` | POST | `/dapi/v1/positionSide/dual` |
+| `deliveryMarkPrice` | GET | `/dapi/v1/premiumIndex` |
+| `deliveryPremiumIndexKlines` | GET | `/dapi/v1/premiumIndexKlines` |
+| `deliveryDaily` | GET | `/dapi/v1/ticker/24hr` |
+| `deliveryQuote` | GET | `/dapi/v1/ticker/bookTicker` |
+| `deliveryPrices` | GET | `/dapi/v1/ticker/price` |
+| `deliveryTime` | GET | `/dapi/v1/time` |
+| `deliveryTrades` | GET | `/dapi/v1/trades` |
+| `deliveryUserTrades` | GET | `/dapi/v1/userTrades` |
+| `deliveryLeverageBracketSymbols` | GET | `/dapi/v2/leverageBracket` |
+
+### Spot WebSocket API (request/response)
+
+| Method | WebSocket API method |
+| --- | --- |
+| `wsApiRequest` | any method, e.g. `wsApiRequest('avgPrice', { symbol: 'BTCUSDT' })` |
+| `wsAccount` | `account.status` |
+| `wsAllOrders` | `allOrders` |
+| `wsDepth` | `depth` |
+| `wsExchangeInfo` | `exchangeInfo` |
+| `wsMyTrades` | `myTrades` |
+| `wsCancelAll` | `openOrders.cancelAll` |
+| `wsOpenOrders` | `openOrders.status` |
+| `wsAmendOrderKeepPriority` | `order.amend.keepPriority` |
+| `wsCancel` | `order.cancel` |
+| `wsCancelReplace` | `order.cancelReplace` |
+| `wsOrder` | `order.place` |
+| `wsOrderStatus` | `order.status` |
+| `wsOrder (params.test)` | `order.test` |
+| `wsPing` | `ping` |
+| `wsSessionLogon` | `session.logon` |
+| `wsSessionLogout` | `session.logout` |
+| `wsSessionStatus` | `session.status` |
+| `wsTickerPrice` | `ticker.price` |
+| `wsTime` | `time` |
+| `userMarginData` | `userDataStream.subscribe.listenToken` |
+| `userData / spotGetDataStream` | `userDataStream.subscribe.signature` |
+| `spotCloseDataStream` | `userDataStream.unsubscribe` |
+
+### WebSocket streams
+
+| Market | Method | Stream |
+| --- | --- | --- |
+| Spot | `tradesStream` | `<symbol>@trade` |
+| Spot | `aggTradesStream` | `<symbol>@aggTrade` |
+| Spot | `candlesticksStream / chart` | `<symbol>@kline_<interval>` |
+| Spot | `depthStream` | `<symbol>@depth@100ms` |
+| Spot | `depthCacheStream / depthCacheStaggered` | `<symbol>@depth@100ms + REST snapshot` |
+| Spot | `bookTickersStream` | `<symbol>@bookTicker` |
+| Spot | `miniTicker` | `!miniTicker@arr` |
+| Spot | `prevDayStream` | `<symbol>@ticker, or !miniTicker@arr for all symbols` |
+| Spot | `referencePriceStream` | `<symbol>@referencePrice` |
+| Spot | `blockTradeStream` | `<symbol>@blockTrade` |
+| Spot | `subscribe / subscribeCombined` | `any stream name` |
+| Spot | `userData` | `user data stream (WebSocket API subscription)` |
+| Spot | `userMarginData` | `margin user data stream (listen token)` |
+| USDⓈ-M Futures | `futuresAggTradeStream` | `<symbol>@aggTrade` |
+| USDⓈ-M Futures | `futuresMarkPriceStream` | `<symbol>@markPrice or !markPrice@arr` |
+| USDⓈ-M Futures | `futuresLiquidationStream` | `<symbol>@forceOrder or !forceOrder@arr` |
+| USDⓈ-M Futures | `futuresTickerStream` | `<symbol>@ticker or !ticker@arr` |
+| USDⓈ-M Futures | `futuresMiniTickerStream` | `<symbol>@miniTicker or !miniTicker@arr` |
+| USDⓈ-M Futures | `futuresBookTickerStream` | `<symbol>@bookTicker or !bookTicker` |
+| USDⓈ-M Futures | `futuresCandlesticksStream / futuresChart` | `<symbol>@kline_<interval>` |
+| USDⓈ-M Futures | `futuresSubscribe / futuresSubscribeSingle` | `any stream name` |
+| USDⓈ-M Futures | `userFutureData` | `user data stream (listen key)` |
+| COIN-M Futures | `deliveryAggTradeStream` | `<symbol>@aggTrade` |
+| COIN-M Futures | `deliveryMarkPriceStream` | `<symbol>@markPrice or !markPrice@arr` |
+| COIN-M Futures | `deliveryLiquidationStream` | `<symbol>@forceOrder or !forceOrder@arr` |
+| COIN-M Futures | `deliveryTickerStream` | `<symbol>@ticker or !ticker@arr` |
+| COIN-M Futures | `deliveryMiniTickerStream` | `<symbol>@miniTicker or !miniTicker@arr` |
+| COIN-M Futures | `deliveryBookTickerStream` | `<symbol>@bookTicker or !bookTicker` |
+| COIN-M Futures | `deliveryCandlesticks / deliveryChart` | `<symbol>@kline_<interval>` |
+| COIN-M Futures | `deliverySubscribe / deliverySubscribeSingle` | `any stream name` |
+| COIN-M Futures | `userDeliveryData` | `user data stream (listen key)` |
