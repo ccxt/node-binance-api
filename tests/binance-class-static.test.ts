@@ -346,4 +346,99 @@ describe( 'Static tests', async function () {
         assert(obj.newClientOrderId.startsWith(CONTRACT_PREFIX))
     })
 
+    // wallet / margin endpoints live under /sapi, not /api
+    const sapiCases: [string, () => Promise<any>, string][] = [
+        ['dustLog', () => binance.dustLog(), '/sapi/v1/asset/dribblet'],
+        ['assetDividendRecord', () => binance.assetDividendRecord(), '/sapi/v1/asset/assetDividend'],
+        ['assetDetail', () => binance.assetDetail(), '/sapi/v1/asset/assetDetail'],
+        ['withdrawHistory', () => binance.withdrawHistory(), '/sapi/v1/capital/withdraw/history'],
+        ['depositHistory', () => binance.depositHistory(), '/sapi/v1/capital/deposit/hisrec'],
+        ['depositAddress', () => binance.depositAddress('USDT'), '/sapi/v1/capital/deposit/address'],
+        ['depositAddressList', () => binance.depositAddressList('USDT'), '/sapi/v1/capital/deposit/address/list'],
+        ['apiPermission', () => binance.apiPermission(), '/sapi/v1/account/apiRestrictions'],
+        ['accountStatus', () => binance.accountStatus(), '/sapi/v1/account/status'],
+        ['maxTransferable', () => binance.maxTransferable('USDT'), '/sapi/v1/margin/maxTransferable'],
+        ['lending', () => binance.lending(), '/sapi/v1/simple-earn/account'],
+        ['futuresHistDataLink', () => binance.futuresHistDataLink('BTCUSDT'), '/sapi/v1/futures/histDataLink'],
+        ['mgAccount', () => binance.mgAccount(), '/sapi/v1/margin/account'],
+        ['mgAccount isolated', () => binance.mgAccount(true), '/sapi/v1/margin/isolated/account'],
+        ['mgQueryLoan', () => binance.mgQueryLoan('USDT'), '/sapi/v1/margin/borrow-repay'],
+        ['mgQueryRepay', () => binance.mgQueryRepay('USDT'), '/sapi/v1/margin/borrow-repay'],
+    ];
+    for (const [name, call, path] of sapiCases) {
+        it( `sapi path: ${name}`, async function ( ) {
+            await call()
+            assert.isTrue( interceptedUrl.startsWith( 'https://api.binance.com' + path + '?' ), interceptedUrl )
+        })
+    }
+
+    it( 'sapi POST paths: transfers, dust, borrow and repay', async function ( ) {
+        await binance.universalTransfer( 'MAIN_UMFUTURE', 'USDT', 1 )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/asset/transfer' )
+        await binance.transferMainToFutures( 'USDT', 1 )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/futures/transfer' )
+        await binance.futuresTransferAsset( 'USDT', 1, '1' )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/futures/transfer' )
+        await binance.dustTransfer( ['ETH'] )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/asset/dust' )
+        await binance.mgTransferMainToMargin( 'USDT', 1 )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/asset/transfer' )
+        assert.equal( urlToObject( interceptedBody ).type, 'MAIN_MARGIN' )
+        await binance.mgTransferMarginToMain( 'USDT', 1 )
+        assert.equal( urlToObject( interceptedBody ).type, 'MARGIN_MAIN' )
+        await binance.mgBorrow( 'USDT', 1 )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/margin/borrow-repay' )
+        assert.equal( urlToObject( interceptedBody ).type, 'BORROW' )
+        await binance.mgRepay( 'USDT', 1 )
+        assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/margin/borrow-repay' )
+        assert.equal( urlToObject( interceptedBody ).type, 'REPAY' )
+    })
+
+    it( 'futures conditional helpers use the algo endpoints', async function ( ) {
+        await binance.futuresOpenOrders( 'BTCUSDT', { conditional: true } )
+        assert.isTrue( interceptedUrl.startsWith('https://fapi.binance.com/fapi/v1/openAlgoOrders?' ), interceptedUrl )
+        await binance.futuresCancelAlgoOrder( 'BTCUSDT', 123 )
+        assert.isTrue( interceptedUrl.includes('/fapi/v1/algoOrder?') && interceptedUrl.includes('algoId=123'), interceptedUrl )
+        await binance.deliveryLiquidationOrders( 'BTCUSD_PERP' )
+        assert.isTrue( interceptedUrl.startsWith('https://dapi.binance.com/dapi/v1/forceOrders?' ), interceptedUrl )
+    })
+
+    it( 'options: headers and reconnect:false are honoured', function ( ) {
+        const custom = new Binance().options({ headers: { 'X-Test': '1' }, reconnect: false })
+        assert.deepEqual( custom.headers, { 'X-Test': '1' } )
+        assert.isFalse( custom.Options.reconnect )
+        assert.isTrue( new Binance().options({}).Options.reconnect )
+    })
+
+    it( 'futures TRADE_LITE and ALGO_UPDATE events reach their callbacks', function ( ) {
+        const events = []
+        const b = new Binance().options({})
+        b.Options.future_order_update_callback = ( d ) => events.push( d )
+        b.Options.future_algo_update_callback = ( d ) => events.push( d )
+        b.userFutureDataHandler({ e: 'TRADE_LITE', E: 1, T: 2, s: 'BTCUSDT', q: '0.001', p: '0', m: false, c: 'abc', S: 'BUY', L: '100', l: '0.001', t: 7, i: 9 })
+        b.userFutureDataHandler({ e: 'ALGO_UPDATE', E: 1, T: 2, o: { aid: 5, s: 'BTCUSDT', X: 'NEW', o: 'STOP_MARKET', tp: '90' } })
+        assert.equal( events.length, 2 )
+        assert.equal( events[0].order.symbol, 'BTCUSDT' )
+        assert.equal( events[0].order.orderId, 9 )
+        assert.equal( events[1].order.algoId, 5 )
+        assert.equal( events[1].order.algoStatus, 'NEW' )
+    })
+
+
+    it( 'order lists prefix the list id and every leg', async function ( ) {
+        await binance.ocoOrder( 'SELL', 'BTCUSDT', 0.001, { aboveType: 'LIMIT_MAKER', abovePrice: 2, belowType: 'STOP_LOSS_LIMIT', belowPrice: 1, belowStopPrice: 1 } )
+        let obj = urlToObject( interceptedBody )
+        for (const key of ['listClientOrderId', 'aboveClientOrderId', 'belowClientOrderId']) assert( obj[key].startsWith( SPOT_PREFIX ), key )
+        await binance.order( 'OCO' as any, 'SELL', 'BTCUSDT', 0.001, undefined, { aboveType: 'LIMIT_MAKER', abovePrice: 2, belowType: 'STOP_LOSS_LIMIT', belowPrice: 1, belowStopPrice: 1 } )
+        obj = urlToObject( interceptedBody )
+        for (const key of ['listClientOrderId', 'aboveClientOrderId', 'belowClientOrderId']) assert( obj[key].startsWith( SPOT_PREFIX ), key )
+        await binance.otoOrder( 'BTCUSDT', { workingType: 'LIMIT' } )
+        obj = urlToObject( interceptedBody )
+        for (const key of ['listClientOrderId', 'workingClientOrderId', 'pendingClientOrderId']) assert( obj[key].startsWith( SPOT_PREFIX ), key )
+        await binance.opocoOrder( 'BTCUSDT', { workingType: 'LIMIT', workingClientOrderId: 'mine' } )
+        obj = urlToObject( interceptedBody )
+        assert.equal( obj.workingClientOrderId, 'mine' )
+        for (const key of ['listClientOrderId', 'pendingAboveClientOrderId', 'pendingBelowClientOrderId']) assert( obj[key].startsWith( SPOT_PREFIX ), key )
+    })
+
 })

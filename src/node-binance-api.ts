@@ -65,6 +65,8 @@ export default class Binance {
     verbose = false;
 
     futuresListenKeyKeepAlive: number = 60 * 30 * 1000; // 30 minutes
+    futuresListenKeyTimer: any = undefined;
+    deliveryListenKeyTimer: any = undefined;
     spotListenKeyKeepAlive: number = 60 * 30 * 1000; // 30 minutes
     heartBeatInterval: number = 30000; // 30 seconds
 
@@ -199,7 +201,7 @@ export default class Binance {
         } else this.Options = opt;
         if (!this.Options.recvWindow) this.Options.recvWindow = this.default_options.recvWindow;
         if (!this.Options.useServerTime) this.Options.useServerTime = this.default_options.useServerTime;
-        if (!this.Options.reconnect) this.Options.reconnect = this.default_options.reconnect;
+        if (this.Options.reconnect === undefined) this.Options.reconnect = this.default_options.reconnect;
         if (!this.Options.test) this.Options.test = this.default_options.test;
         if (!this.Options.hedgeMode) this.Options.hedgeMode = this.default_options.hedgeMode;
         if (!this.Options.log) this.Options.log = this.default_options.log;
@@ -232,7 +234,7 @@ export default class Binance {
         if (this.Options.PRIVATEKEYPASSWORD) this.PRIVATEKEYPASSWORD = this.Options.PRIVATEKEYPASSWORD;
         if (this.Options.test) this.test = true;
         if (this.Options.demo) this.demo = true;
-        if (this.Options.headers) this.headers = this.Options.Headers;
+        if (this.Options.headers) this.headers = this.Options.headers;
         if (this.Options.domain) this.domain = this.Options.domain;
         if (this.Options.httpsProxy) this.httpsProxy = this.Options.httpsProxy;
     }
@@ -571,6 +573,22 @@ export default class Binance {
     }
 
     /**
+     * Used to make MARKET_DATA requests (API key header, no signature) to the futures (FAPI) API
+     */
+    async marketDataFuturesRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET') {
+        const query = this.makeQueryString(data);
+        return await this.apiRequest(this.getFapiUrl() + path + (query ? '?' + query : ''), data, method);
+    }
+
+    /**
+     * Used to make MARKET_DATA requests (API key header, no signature) to the delivery (DAPI) API
+     */
+    async marketDataDeliveryRequest(path: string, data: Dict = {}, method: HttpMethod = 'GET') {
+        const query = this.makeQueryString(data);
+        return await this.apiRequest(this.getDapiUrl() + path + (query ? '?' + query : ''), data, method);
+    }
+
+    /**
      * Used to make private requests to the futures (FAPI) API
      * @param path
      * @param data
@@ -630,8 +648,8 @@ export default class Binance {
                 data.timestamp += this.timeOffset;
             }
             query = this.makeQueryString(data);
-            data.signature = this.generateSignature(query);
-            opt.url = `${url}?${query}&signature=${data.signature}`;
+            data.signature = this.generateSignature(query, false);
+            opt.url = `${url}?${query}&signature=${encodeURIComponent(data.signature)}`;
         }
         (opt as any).qs = data;
         const response = await this.proxyRequest(opt);
@@ -753,7 +771,7 @@ export default class Binance {
 
             if (!data.recvWindow) data.recvWindow = this.Options.recvWindow;
             query = this.makeQueryString(data);
-            signature = this.generateSignature(query);
+            signature = this.generateSignature(query, false);
         }
 
         if (method === 'POST') {
@@ -771,7 +789,7 @@ export default class Binance {
         } else {
             let encodedUrl = url;
             if (query) encodedUrl += '?' + query;
-            if (signature) encodedUrl += '&signature=' + signature;
+            if (signature) encodedUrl += '&signature=' + encodeURIComponent(signature);
             const opt = this.reqObj(
                 encodedUrl,
                 data,
@@ -814,9 +832,10 @@ export default class Binance {
             } else {
                 // Ed25519 key
                 signature = crypto.sign(null, Buffer.from(query), keyObject).toString('base64');
+                if (encode) signature = encodeURIComponent(signature);
             }
         } else {
-            signature = crypto.createHmac('sha256', this.Options.APISECRET).update(query).digest('hex'); // set the HMAC hash header
+            signature = crypto.createHmac('sha256', secret).update(query).digest('hex'); // set the HMAC hash header
         }
         return signature;
     }
@@ -869,13 +888,10 @@ export default class Binance {
         }
         // if (typeof params.timeInForce !== 'undefined') opt.timeInForce = params.timeInForce;
         // if (typeof params.newOrderRespType !== 'undefined') opt.newOrderRespType = params.newOrderRespType;
-        if (!params.newClientOrderId && !params.listClientOrderId) {
-            const id = this.SPOT_PREFIX + this.uuid22();
-            if (!isOCO) {
-                request.newClientOrderId = id;
-            } else {
-                request.listClientOrderId = id;
-            }
+        if (isOCO) {
+            this.addOrderListClientIds('oco', request, params);
+        } else if (!params.newClientOrderId) {
+            request.newClientOrderId = this.SPOT_PREFIX + this.uuid22();
         }
 
         const allowedTypesForStopAndTrailing = ['STOP_LOSS', 'STOP_LOSS_LIMIT', 'TAKE_PROFIT', 'TAKE_PROFIT_LIMIT', 'OCO'];
@@ -917,6 +933,27 @@ export default class Binance {
     }
 
     /**
+     * Fills in the spot prefix for the list id and for the client order id of every leg
+     * of an order list, unless the caller supplied its own ids
+     * @param {string} kind - oco, oto, otoco, opo or opoco
+     * @param {object} request - request being built
+     * @param {object} params - params supplied by the caller
+     */
+    addOrderListClientIds(kind: string, request: Dict, params: Dict = {}) {
+        const legs = {
+            oco: ['aboveClientOrderId', 'belowClientOrderId'],
+            oto: ['workingClientOrderId', 'pendingClientOrderId'],
+            opo: ['workingClientOrderId', 'pendingClientOrderId'],
+            otoco: ['workingClientOrderId', 'pendingAboveClientOrderId', 'pendingBelowClientOrderId'],
+            opoco: ['workingClientOrderId', 'pendingAboveClientOrderId', 'pendingBelowClientOrderId'],
+        }[kind] || [];
+        for (const key of ['listClientOrderId', ...legs]) {
+            if (!params[key]) request[key] = this.SPOT_PREFIX + this.uuid22();
+        }
+        return request;
+    }
+
+    /**
      * Create an OCO spot order
      * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-list---oco-trade
      * @param {OrderSide} side - BUY or SELL
@@ -943,10 +980,7 @@ export default class Binance {
             quantity: quantity,
         } as Dict;
 
-        if (!params.listClientOrderId) {
-            const id = this.SPOT_PREFIX + this.uuid22();
-            request.listClientOrderId = id;
-        }
+        this.addOrderListClientIds('oco', request, params);
 
         const endpoint = 'v3/orderList/oco';
         const response = await this.privateSpotRequest(endpoint, this.extend(request, params), 'POST');
@@ -1146,6 +1180,249 @@ export default class Binance {
         return await this.privateSpotRequest('v3/allOrders', parameters);
     }
 
+    // ------ Spot: order lists, amend, SOR and account endpoints ------ //
+
+    /**
+     * Symbol lists are sent to the spot API as a JSON array string
+     */
+    spotSymbolsParam(params: Dict = {}): Dict {
+        const out = { ...params };
+        if (Array.isArray(out.symbols)) out.symbols = JSON.stringify(out.symbols);
+        return out;
+    }
+
+    /**
+     * Cancels an existing order and places a new one on the same symbol
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#cancel-an-existing-order-and-send-a-new-order-trade
+     * @param {string} symbol - the symbol
+     * @param {OrderSide} side - BUY or SELL
+     * @param {OrderType} type - type of the new order
+     * @param {string} cancelReplaceMode - STOP_ON_FAILURE or ALLOW_FAILURE
+     * @param {object} params - cancelOrderId/cancelOrigClientOrderId plus the new order fields (quantity, price, timeInForce...)
+     */
+    async cancelReplace(symbol: string, side: OrderSide, type: OrderType, cancelReplaceMode = 'STOP_ON_FAILURE', params: Dict = {}) {
+        const request: Dict = { symbol, side, type, cancelReplaceMode };
+        if (type === 'LIMIT' && !params.timeInForce) request.timeInForce = 'GTC';
+        if (!params.newClientOrderId) request.newClientOrderId = this.SPOT_PREFIX + this.uuid22();
+        return await this.privateSpotRequest('v3/order/cancelReplace', this.extend(request, params), 'POST');
+    }
+
+    /**
+     * Reduces the quantity of an open order while keeping its queue priority
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#order-amend-keep-priority-trade
+     * @param {string} symbol - the symbol
+     * @param {number} newQty - the new (lower) quantity
+     * @param {object} params - orderId or origClientOrderId
+     */
+    async amendOrderKeepPriority(symbol: string, newQty: number | string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/order/amend/keepPriority', this.extend({ symbol, newQty }, params), 'PUT');
+    }
+
+    /**
+     * Queries the amendments of a single order
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints#query-order-amendments-user_data
+     */
+    async orderAmendments(symbol: string, orderId: number | string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/order/amendments', this.extend({ symbol, orderId }, params));
+    }
+
+    /**
+     * Generic order list placement
+     * @param {string} kind - oco, oto, otoco, opo or opoco
+     * @param {object} params - order list parameters as documented by Binance
+     */
+    async orderList(kind: 'oco' | 'oto' | 'otoco' | 'opo' | 'opoco', symbol: string, params: Dict = {}) {
+        const request: Dict = { symbol };
+        this.addOrderListClientIds(kind, request, params);
+        return await this.privateSpotRequest('v3/orderList/' + kind, this.extend(request, params), 'POST');
+    }
+
+    /**
+     * One-Triggers-the-Other order list
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-list---oto-trade
+     * @param {object} params - workingType, workingSide, workingPrice, workingQuantity, pendingType, pendingSide, pendingQuantity...
+     */
+    async otoOrder(symbol: string, params: Dict = {}) {
+        return await this.orderList('oto', symbol, params);
+    }
+
+    /**
+     * One-Triggers-a-One-Cancels-the-Other order list
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-list---otoco-trade
+     */
+    async otocoOrder(symbol: string, params: Dict = {}) {
+        return await this.orderList('otoco', symbol, params);
+    }
+
+    /**
+     * One-Pays-the-Other order list
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-list---opo-trade
+     */
+    async opoOrder(symbol: string, params: Dict = {}) {
+        return await this.orderList('opo', symbol, params);
+    }
+
+    /**
+     * One-Pays-a-One-Cancels-the-Other order list
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-list---opoco-trade
+     */
+    async opocoOrder(symbol: string, params: Dict = {}) {
+        return await this.orderList('opoco', symbol, params);
+    }
+
+    /**
+     * Cancels an entire order list
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#cancel-order-list-trade
+     * @param {object} params - orderListId or listClientOrderId
+     */
+    async cancelOrderList(symbol: string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/orderList', this.extend({ symbol }, params), 'DELETE');
+    }
+
+    /**
+     * Queries a single order list
+     * @param {object} params - orderListId or origClientOrderId
+     */
+    async orderListStatus(params: Dict = {}) {
+        return await this.privateSpotRequest('v3/orderList', params);
+    }
+
+    /**
+     * Queries all order lists
+     */
+    async allOrderLists(params: Dict = {}) {
+        return await this.privateSpotRequest('v3/allOrderList', params);
+    }
+
+    /**
+     * Queries open order lists
+     */
+    async openOrderLists(params: Dict = {}) {
+        return await this.privateSpotRequest('v3/openOrderList', params);
+    }
+
+    /**
+     * Places an order using smart order routing (SOR)
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints#new-order-using-sor-trade
+     * @param {object} params - additional order settings, params.test = true uses the test endpoint
+     */
+    async sorOrder(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {}) {
+        params = { ...params };
+        let endpoint = 'v3/sor/order';
+        if (params.test) {
+            delete params.test;
+            endpoint += '/test';
+        }
+        const request: Dict = { symbol, side, type, quantity };
+        if (type === 'LIMIT') {
+            request.price = price;
+            request.timeInForce = 'GTC';
+        }
+        if (!params.newClientOrderId) request.newClientOrderId = this.SPOT_PREFIX + this.uuid22();
+        return await this.privateSpotRequest(endpoint, this.extend(request, params), 'POST');
+    }
+
+    /**
+     * Current account commission rates for a symbol
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints#query-commission-rates-user_data
+     */
+    async accountCommission(symbol: string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/account/commission', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Orders that expired because of self-trade prevention
+     */
+    async myPreventedMatches(symbol: string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/myPreventedMatches', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Allocations resulting from SOR order placement
+     */
+    async myAllocations(symbol: string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/myAllocations', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Filters relevant to the account on a given symbol
+     */
+    async myFilters(symbol: string, params: Dict = {}) {
+        return await this.privateSpotRequest('v3/myFilters', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Current unfilled order count for all rate limit intervals
+     */
+    async orderRateLimit(params: Dict = {}) {
+        return await this.privateSpotRequest('v3/rateLimit/order', params);
+    }
+
+    // ------ Spot: market data ------ //
+
+    /**
+     * Klines optimized for presentation of candlestick charts
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#uiklines
+     */
+    async uiKlines(symbol: string, interval: Interval = '5m', params: Dict = {}): Promise<Candle[]> {
+        params = Object.assign({ symbol: symbol, interval: interval }, params);
+        const res = await this.publicSpotRequest('v3/uiKlines', params);
+        return this.parseCandles(res);
+    }
+
+    /**
+     * Rolling window price change statistics
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#rolling-window-price-change-statistics
+     * @param {string|string[]} symbols - one symbol or a list of symbols
+     * @param {object} params - windowSize, type
+     */
+    async rollingTicker(symbols: string | string[], params: Dict = {}) {
+        const request = Array.isArray(symbols) ? { symbols } : { symbol: symbols };
+        return await this.publicSpotRequest('v3/ticker', this.spotSymbolsParam(this.extend(request, params)));
+    }
+
+    /**
+     * Price change statistics for a trading day
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#trading-day-ticker
+     */
+    async tradingDayTicker(symbols: string | string[], params: Dict = {}) {
+        const request = Array.isArray(symbols) ? { symbols } : { symbol: symbols };
+        return await this.publicSpotRequest('v3/ticker/tradingDay', this.spotSymbolsParam(this.extend(request, params)));
+    }
+
+    /**
+     * Execution rules (e.g. price range execution rules) for symbols
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-endpoints#query-execution-rules
+     * @param {object} params - symbol, symbols or symbolStatus
+     */
+    async executionRules(params: Dict = {}) {
+        return await this.publicSpotRequest('v3/executionRules', this.spotSymbolsParam(params));
+    }
+
+    /**
+     * Reference price of a symbol
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#query-reference-price
+     */
+    async referencePrice(symbol: string, params: Dict = {}) {
+        return await this.publicSpotRequest('v3/referencePrice', this.extend({ symbol }, params));
+    }
+
+    /**
+     * How the reference price of a symbol is calculated
+     */
+    async referencePriceCalculation(symbol: string, params: Dict = {}) {
+        return await this.publicSpotRequest('v3/referencePrice/calculation', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Historical block trades
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#historical-block-trades
+     * @param {number} fromId - block trade id to fetch from
+     */
+    async historicalBlockTrades(symbol: string, fromId: number | string = 0, params: Dict = {}) {
+        return await this.publicSpotRequest('v3/historicalBlockTrades', this.extend({ symbol, fromId }, params));
+    }
+
     /**
      * Create a signed margin order
      * @see https://developers.binance.com/docs/margin_trading/trade/Margin-Account-New-Order
@@ -1157,8 +1434,9 @@ export default class Binance {
      * @return {undefined}
      */
     async marginOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}) {
-        let endpoint = 'v1/margin/order';
-        if (this.Options.test || params.test) endpoint += '/test';
+        const endpoint = 'v1/margin/order';
+        // Binance has no margin test-order endpoint (POST /sapi/v1/margin/order/test returns 404)
+        if (params.test) throw Error('marginOrder: test orders are not supported by the Binance margin API');
         const request = {
             symbol: symbol,
             side: side,
@@ -1593,7 +1871,7 @@ export default class Binance {
             if (this.Options.verbose) this.Options.log('WebSocket API closed: ' + (ws as any).connectionId +
                 (code ? ' (' + code + ')' : '') +
                 (reason ? ' ' + reason : ''));
-            delete this.wsApiConnections[connectionId];
+            if (this.wsApiConnections[connectionId] === ws) delete this.wsApiConnections[connectionId];
             if ((ws as any).reconnect && typeof reconnect === 'function') {
                 if (this.Options.verbose) this.Options.log('WebSocket API reconnecting: ' + connectionId);
                 reconnect();
@@ -1611,7 +1889,10 @@ export default class Binance {
                     if (message.status === 200) {
                         pending.resolve(message.result);
                     } else {
-                        pending.reject(new Error(`WebSocket API error: ${message.error?.msg || 'Unknown error'}`));
+                        const wsError: any = new Error(`WebSocket API error: ${message.error?.msg || 'Unknown error'}`);
+                        wsError.code = message.error?.code;
+                        wsError.status = message.status;
+                        pending.reject(wsError);
                     }
                 }
                 // Handle events (messages without 'id' or with 'subscriptionId')
@@ -1676,6 +1957,14 @@ export default class Binance {
     }
 
     /**
+     * Whether a WebSocket API error is an authentication failure that retrying cannot fix
+     * (-1022 invalid signature, -2008 invalid api-key id, -2014 bad api-key format, -2015 rejected key/ip/permissions)
+     */
+    isWsApiAuthError(error: any): boolean {
+        return [-1022, -2008, -2014, -2015].includes(Number(error?.code)) || error?.status === 401;
+    }
+
+    /**
      * Generate a unique request ID for JSON-RPC requests
      * @return {string} - unique request ID
      */
@@ -1695,8 +1984,8 @@ export default class Binance {
         if (!ws) return;
         ws.removeAllListeners('message');
         ws.reconnect = reconnect;
-        ws.terminate();
         delete this.wsApiConnections[connectionId];
+        ws.terminate();
 
         // Reject all pending requests for this connection
         const pendingIds = Object.keys(this.wsApiPendingRequests);
@@ -1706,6 +1995,164 @@ export default class Binance {
                 pending.reject(new Error('WebSocket API connection terminated'));
             }
         }
+    }
+
+    // ------ Spot WebSocket API (request/response) ------ //
+
+    /**
+     * Builds the signature payload of a WebSocket API request: all params sorted
+     * alphabetically and joined as key=value pairs (not url-encoded)
+     */
+    signWsApiParams(params: Dict): string {
+        const payload = Object.keys(params)
+            .filter(k => k !== 'signature' && params[k] !== undefined)
+            .sort()
+            .map(k => `${k}=${params[k]}`)
+            .join('&');
+        return this.generateSignature(payload, false);
+    }
+
+    /**
+     * Sends a request over the spot WebSocket API and resolves with its result.
+     * The connection is opened on first use and reused afterwards.
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/websocket-api/general-api-information
+     * @param {string} method - WebSocket API method, e.g. "order.place"
+     * @param {object} params - method parameters
+     * @param {object} options - signed: sign the request (TRADE/USER_DATA), apiKey: only send the api key (USER_STREAM/MARKET_DATA), connectionId: connection to use
+     */
+    async wsApiRequest(method: string, params: Dict = {}, options: { signed?: boolean, apiKey?: boolean, connectionId?: string } = {}): Promise<any> {
+        const connectionId = options.connectionId || 'wsApi';
+        await this.ensureWsApiConnection(connectionId);
+        const ws = this.wsApiConnections[connectionId];
+        const request: Dict = { ...params };
+        const authenticated = ws && ws.authenticated === true;
+        if (options.signed) {
+            if (!request.timestamp) request.timestamp = Date.now() + (this.timeOffset || 0);
+            if (!request.recvWindow) request.recvWindow = this.Options.recvWindow;
+            // after session.logon the api key and signature are implied by the session
+            if (!authenticated) {
+                this.requireApiSecret('wsApiRequest');
+                request.apiKey = this.APIKEY;
+                request.signature = this.signWsApiParams(request);
+            }
+        } else if (options.apiKey && !authenticated) {
+            this.requireApiKey('wsApiRequest');
+            request.apiKey = this.APIKEY;
+        }
+        return await this.sendWsApiRequest(connectionId, method, request);
+    }
+
+    /**
+     * Authenticates the WebSocket API connection so later requests need no signature.
+     * Binance only supports Ed25519 keys for session.logon.
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/websocket-api/authentication-requests#log-in-with-api-key-user_data
+     */
+    async wsSessionLogon(connectionId = 'wsApi') {
+        this.requireApiSecret('wsSessionLogon');
+        await this.ensureWsApiConnection(connectionId);
+        const request: Dict = { apiKey: this.APIKEY, timestamp: Date.now() + (this.timeOffset || 0) };
+        request.signature = this.signWsApiParams(request);
+        const result = await this.sendWsApiRequest(connectionId, 'session.logon', request);
+        const ws = this.wsApiConnections[connectionId];
+        if (ws) ws.authenticated = true;
+        return result;
+    }
+
+    async wsSessionStatus(connectionId = 'wsApi') {
+        return await this.wsApiRequest('session.status', {}, { connectionId });
+    }
+
+    async wsSessionLogout(connectionId = 'wsApi') {
+        const result = await this.wsApiRequest('session.logout', {}, { connectionId });
+        const ws = this.wsApiConnections[connectionId];
+        if (ws) ws.authenticated = false;
+        return result;
+    }
+
+    async wsPing() {
+        return await this.wsApiRequest('ping');
+    }
+
+    async wsTime() {
+        return await this.wsApiRequest('time');
+    }
+
+    async wsExchangeInfo(params: Dict = {}) {
+        return await this.wsApiRequest('exchangeInfo', params);
+    }
+
+    async wsDepth(symbol: string, limit = 100, params: Dict = {}) {
+        return await this.wsApiRequest('depth', this.extend({ symbol, limit }, params));
+    }
+
+    async wsTickerPrice(symbol?: string, params: Dict = {}) {
+        return await this.wsApiRequest('ticker.price', symbol ? this.extend({ symbol }, params) : params);
+    }
+
+    /**
+     * Places a spot order over the WebSocket API
+     * @see https://developers.binance.com/docs/binance-spot-api-docs/websocket-api/trading-requests#place-new-order-trade
+     * @param {object} params - additional order settings, params.test = true uses order.test
+     */
+    async wsOrder(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {}) {
+        params = { ...params };
+        let method = 'order.place';
+        if (params.test) {
+            delete params.test;
+            method = 'order.test';
+        }
+        const request: Dict = { symbol, side, type };
+        if (params.quoteOrderQty && params.quoteOrderQty > 0) request.quoteOrderQty = params.quoteOrderQty;
+        else request.quantity = quantity;
+        if (type.includes('LIMIT')) {
+            request.price = price;
+            if (type !== 'LIMIT_MAKER') request.timeInForce = 'GTC';
+        }
+        if (!params.newClientOrderId) request.newClientOrderId = this.SPOT_PREFIX + this.uuid22();
+        return await this.wsApiRequest(method, this.extend(request, params), { signed: true });
+    }
+
+    async wsCancel(symbol: string, orderId?: number | string, params: Dict = {}) {
+        const request: Dict = { symbol };
+        if (orderId) request.orderId = orderId;
+        return await this.wsApiRequest('order.cancel', this.extend(request, params), { signed: true });
+    }
+
+    async wsCancelAll(symbol: string, params: Dict = {}) {
+        return await this.wsApiRequest('openOrders.cancelAll', this.extend({ symbol }, params), { signed: true });
+    }
+
+    async wsCancelReplace(symbol: string, side: OrderSide, type: OrderType, cancelReplaceMode = 'STOP_ON_FAILURE', params: Dict = {}) {
+        const request: Dict = { symbol, side, type, cancelReplaceMode };
+        if (type === 'LIMIT' && !params.timeInForce) request.timeInForce = 'GTC';
+        if (!params.newClientOrderId) request.newClientOrderId = this.SPOT_PREFIX + this.uuid22();
+        return await this.wsApiRequest('order.cancelReplace', this.extend(request, params), { signed: true });
+    }
+
+    async wsAmendOrderKeepPriority(symbol: string, newQty: number | string, params: Dict = {}) {
+        return await this.wsApiRequest('order.amend.keepPriority', this.extend({ symbol, newQty }, params), { signed: true });
+    }
+
+    async wsOrderStatus(symbol: string, orderId?: number | string, params: Dict = {}) {
+        const request: Dict = { symbol };
+        if (orderId) request.orderId = orderId;
+        return await this.wsApiRequest('order.status', this.extend(request, params), { signed: true });
+    }
+
+    async wsOpenOrders(symbol?: string, params: Dict = {}) {
+        return await this.wsApiRequest('openOrders.status', symbol ? this.extend({ symbol }, params) : params, { signed: true });
+    }
+
+    async wsAllOrders(symbol: string, params: Dict = {}) {
+        return await this.wsApiRequest('allOrders', this.extend({ symbol }, params), { signed: true });
+    }
+
+    async wsMyTrades(symbol: string, params: Dict = {}) {
+        return await this.wsApiRequest('myTrades', this.extend({ symbol }, params), { signed: true });
+    }
+
+    async wsAccount(params: Dict = {}) {
+        return await this.wsApiRequest('account.status', params, { signed: true });
     }
 
     /**
@@ -2362,6 +2809,101 @@ export default class Binance {
             eventTime,
             transaction,
             order
+        };
+    }
+
+    /**
+     * Converts the futures TRADE_LITE event (flat payload, no nested order) into the same
+     * shape as fUserDataOrderUpdateConvertData so it can share the order update callback
+     * @param {object} data - user data callback data type
+     * @return {object} - user friendly data type
+     */
+    fUserDataTradeLiteConvertData(data: any) {
+        const {
+            e: eventType,
+            E: eventTime,
+            T: transaction,
+            s: symbol,
+            q: originalQuantity,
+            p: originalPrice,
+            m: isMakerSide,
+            c: clientOrderId,
+            S: side,
+            L: lastFilledPrice,
+            l: orderLastFilledQuantity,
+            t: tradeId,
+            i: orderId
+        } = data;
+        return {
+            eventType,
+            eventTime,
+            transaction,
+            order: {
+                symbol,
+                clientOrderId,
+                side,
+                originalQuantity,
+                originalPrice,
+                orderId,
+                orderLastFilledQuantity,
+                lastFilledPrice,
+                orderTradeTime: transaction,
+                tradeId,
+                isMakerSide
+            }
+        };
+    }
+
+    /**
+     * Converts the futures ALGO_UPDATE event (conditional/algo orders) into a friendly object
+     * @param {object} data - user data callback data type
+     * @return {object} - user friendly data type
+     */
+    fUserDataAlgoUpdateConvertData(data: any) {
+        const {
+            e: eventType,
+            E: eventTime,
+            T: transaction,
+            o: order = {}
+        } = data;
+        const {
+            caid: clientAlgoId,
+            aid: algoId,
+            at: algoType,
+            o: orderType,
+            s: symbol,
+            S: side,
+            ps: positionSide,
+            f: timeInForce,
+            q: quantity,
+            X: algoStatus,
+            ai: orderId,
+            ap: averagePrice,
+            aq: executedQuantity,
+            act: actualOrderType,
+            tp: triggerPrice,
+            p: price,
+            V: selfTradePreventionMode,
+            wt: workingType,
+            pm: priceMatch,
+            cp: closePosition,
+            pP: priceProtect,
+            R: isReduceOnly,
+            tt: triggerTime,
+            gtd: goodTillDate,
+            rm: rejectReason
+        } = order;
+        return {
+            eventType,
+            eventTime,
+            transaction,
+            order: {
+                clientAlgoId, algoId, algoType, orderType, symbol, side, positionSide, timeInForce, quantity,
+                algoStatus, orderId, averagePrice, executedQuantity, actualOrderType, triggerPrice, price,
+                selfTradePreventionMode, workingType, priceMatch, closePosition, priceProtect, isReduceOnly,
+                triggerTime, goodTillDate, rejectReason
+            },
+            raw: data
         };
     }
 
@@ -3093,14 +3635,24 @@ export default class Binance {
         if (this.Options.futures_all_updates_callback) this.Options.futures_all_updates_callback(data);
 
         if (type === 'MARGIN_CALL') {
-            this.Options.future_margin_call_callback(this.fUserDataMarginConvertData(data));
+            if (this.Options.future_margin_call_callback) {
+                this.Options.future_margin_call_callback(this.fUserDataMarginConvertData(data));
+            }
         } else if (type === 'ACCOUNT_UPDATE') {
             if (this.Options.future_account_update_callback) {
                 this.Options.future_account_update_callback(this.fUserDataAccountUpdateConvertData(data));
             }
-        } else if (type === 'ORDER_TRADE_UPDATE' || type === 'TRADE_LITE') {
+        } else if (type === 'ORDER_TRADE_UPDATE') {
             if (this.Options.future_order_update_callback) {
                 this.Options.future_order_update_callback(this.fUserDataOrderUpdateConvertData(data));
+            }
+        } else if (type === 'TRADE_LITE') {
+            if (this.Options.future_order_update_callback) {
+                this.Options.future_order_update_callback(this.fUserDataTradeLiteConvertData(data));
+            }
+        } else if (type === 'ALGO_UPDATE') {
+            if (this.Options.future_algo_update_callback) {
+                this.Options.future_algo_update_callback(this.fUserDataAlgoUpdateConvertData(data));
             }
         } else if (type === 'ACCOUNT_CONFIG_UPDATE') {
             if (this.Options.future_account_config_update_callback) {
@@ -3117,9 +3669,11 @@ export default class Binance {
     userDeliveryDataHandler(data: any) {
         const type = data.e;
         if (type === "MARGIN_CALL") {
-            this.Options.delivery_margin_call_callback(
-                this.fUserDataMarginConvertData(data)
-            );
+            if (this.Options.delivery_margin_call_callback) {
+                this.Options.delivery_margin_call_callback(
+                    this.fUserDataMarginConvertData(data)
+                );
+            }
         } else if (type === "ACCOUNT_UPDATE") {
             if (this.Options.delivery_account_update_callback) {
                 this.Options.delivery_account_update_callback(
@@ -3132,7 +3686,13 @@ export default class Binance {
                     this.dUserDataOrderUpdateConvertData(data)
                 );
             }
-        } else {
+        } else if (type === "ACCOUNT_CONFIG_UPDATE") {
+            if (this.Options.delivery_account_config_update_callback) {
+                this.Options.delivery_account_config_update_callback(
+                    this.fUserConfigDataAccountUpdateConvertData(data)
+                );
+            }
+        } else if (type !== "listenKeyExpired" && type !== "ALGO_UPDATE") {
             this.Options.log("Unexpected userDeliveryData: " + type);
         }
     }
@@ -3150,7 +3710,7 @@ export default class Binance {
             amount,
             type,
         });
-        return await this.privateSpotRequest("v1/asset/transfer",
+        return await this.privateSapiRequest("v1/asset/transfer",
             parameters,
             "POST"
         );
@@ -3173,7 +3733,7 @@ export default class Binance {
             amount,
             type,
         });
-        return await this.privateSpotRequest("v1/futures/transfer",
+        return await this.privateSapiRequest("v1/futures/transfer",
             parameters,
             "POST"
         );
@@ -4029,15 +4589,15 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async dustLog() {
-        return await this.privateSpotRequest('v1/asset/dribblet', {});
+        return await this.privateSapiRequest('v1/asset/dribblet', {});
     }
 
     async dustTransfer(assets) {
-        return await this.privateSpotRequest('v1/asset/dust', { asset: assets }, 'POST');
+        return await this.privateSapiRequest('v1/asset/dust', { asset: assets }, 'POST');
     }
 
     async assetDividendRecord(params: Dict = {}) {
-        return await this.privateSpotRequest('v1/asset/assetDividend', params);
+        return await this.privateSapiRequest('v1/asset/assetDividend', params);
     }
 
     /**
@@ -4078,7 +4638,7 @@ export default class Binance {
     */
     async withdrawHistory(params: Dict = {}): Promise<WithdrawHistoryResponse> {
         if (typeof params === 'string') params = { asset: params };
-        return await this.privateSpotRequest('v1/capital/withdraw/history', params);
+        return await this.privateSapiRequest('v1/capital/withdraw/history', params);
     }
 
     /**
@@ -4089,7 +4649,7 @@ export default class Binance {
     */
     async depositHistory(asset?: string, params: Dict = {}): Promise<DepositHistoryResponse> {
         if (asset) params = { asset: asset };
-        return await this.privateSpotRequest('v1/capital/deposit/hisrec', params);
+        return await this.privateSapiRequest('v1/capital/deposit/hisrec', params);
     }
 
     /**
@@ -4099,7 +4659,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async depositAddress(asset: string, params: Dict = {}): Promise<DepositAddress> {
-        return await this.privateSpotRequest('v1/capital/deposit/address', this.extend({ coin: asset }, params));
+        return await this.privateSapiRequest('v1/capital/deposit/address', this.extend({ coin: asset }, params));
     }
 
     /**
@@ -4109,7 +4669,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async depositAddressList(asset: string, params: Dict = {}) {
-        return await this.privateSpotRequest('v1/capital/deposit/address/list', this.extend({ coin: asset }, params));
+        return await this.privateSapiRequest('v1/capital/deposit/address/list', this.extend({ coin: asset }, params));
     }
 
     /**
@@ -4118,14 +4678,14 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async accountStatus(params: Dict = {}) {
-        return await this.privateSpotRequest('v3/account', params);
+        return await this.privateSapiRequest('v1/account/status', params);
     }
 
     /**
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async apiPermission(params: Dict = {}) {
-        return await this.privateSpotRequest('v1/account/apiRestrictions', params);
+        return await this.privateSapiRequest('v1/account/apiRestrictions', params);
     }
 
     /**
@@ -4145,7 +4705,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async assetDetail(params: Dict = {}) {
-        return await this.privateSpotRequest('asset/assetDetail', params);
+        return await this.privateSapiRequest('v1/asset/assetDetail', params);
     }
 
     /**
@@ -4396,7 +4956,7 @@ export default class Binance {
         await this.ensureWsApiConnection(connectionId, this.userDataHandler.bind(this));
         const timestamp = Date.now();
         const query = `apiKey=${this.APIKEY}&timestamp=${timestamp}`;
-        const signature = this.generateSignature(query);
+        const signature = this.generateSignature(query, false);
         const result = await this.sendWsApiRequest(connectionId, 'userDataStream.subscribe.signature', {
             apiKey: this.APIKEY,
             timestamp: timestamp,
@@ -4530,7 +5090,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async lending(params: Dict = {}) {
-        return await this.privateSpotRequest('v1/lending/union/account', params);
+        return await this.privateSapiRequest('v1/simple-earn/account', params);
     }
 
     //** Futures methods */
@@ -4629,7 +5189,7 @@ export default class Binance {
      */
     async futuresHistoricalTrades(symbol: string, params: Dict = {}): Promise<Trade[]> {
         params.symbol = symbol;
-        return await this.publicFuturesRequest('v1/historicalTrades', params);
+        return await this.marketDataFuturesRequest('v1/historicalTrades', params);
     }
 
     /**
@@ -4958,7 +5518,7 @@ export default class Binance {
         params.symbol = symbol;
         if ('conditional' in params) {
             delete params.conditional;
-            if (orderId) params.algoid = orderId;
+            if (orderId) params.algoId = orderId;
             return await this.privateFuturesRequest('v1/algoOrder', params, 'DELETE');
         }
         if (orderId) params.orderId = orderId;
@@ -4974,7 +5534,7 @@ export default class Binance {
      */
     async futuresCancelAlgoOrder(symbol: string, orderId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder> { // Either orderId or origClientOrderId must be sent
         params.symbol = symbol;
-        if (orderId) params.algoid = orderId;
+        if (orderId) params.algoId = orderId;
         return await this.privateFuturesRequest('v1/algoOrder', params, 'DELETE');
     }
 
@@ -5029,7 +5589,7 @@ export default class Binance {
         if (symbol) params.symbol = symbol;
         if ('conditional' in params) {
             delete params.conditional;
-            return await this.privateFuturesRequest('v1/algoOpenOrders', params);
+            return await this.privateFuturesRequest('v1/openAlgoOrders', params);
         }
         return await this.privateFuturesRequest('v1/openOrders', params);
     }
@@ -5094,8 +5654,8 @@ export default class Binance {
      * @returns
      */
     async futuresTransferAsset(asset: string, amount: number, type: string, params: Dict = {}) {
-        params = Object.assign({ asset, amount, type });
-        return await this.privateSpotRequest('v1/futures/transfer', params, 'POST');
+        params = this.extend({ asset, amount, type }, params);
+        return await this.privateSapiRequest('v1/futures/transfer', params, 'POST');
     }
 
     /**
@@ -5106,7 +5666,7 @@ export default class Binance {
      */
     async futuresHistDataLink(symbol?: string, params: Dict = {}) {
         if (symbol) params.symbol = symbol;
-        return await this.privateSpotRequest('v1/futuresHistDataId', params);
+        return await this.privateSapiRequest('v1/futures/histDataLink', params);
     }
 
     /**
@@ -5116,6 +5676,204 @@ export default class Binance {
      */
     async futuresTradeDownloadLink(downloadId) {
         return await this.privateFuturesRequest('v1/trade/asyn/id', { downloadId });
+    }
+
+    // ------ USDⓈ-M futures: additional endpoints ------ //
+
+    /**
+     * Base url of the /futures/data statistics endpoints (same host as fapi)
+     */
+    getFuturesDataUrl() {
+        return this.getFapiUrl().replace(/fapi\/$/, 'futures/data/');
+    }
+
+    /**
+     * Modifies a LIMIT order
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Order
+     * @param {object} params - orderId or origClientOrderId, priceMatch...
+     */
+    async futuresModifyOrder(symbol: string, side: string, quantity: number, price: number, params: Dict = {}): Promise<FuturesOrder> {
+        return await this.privateFuturesRequest('v1/order', this.extend({ symbol, side, quantity, price }, params), 'PUT');
+    }
+
+    /**
+     * Binance rejects numeric values (e.g. orderId) inside the batchOrders JSON of the
+     * modify endpoints with -1102, every scalar has to be sent as a string
+     */
+    stringifyBatchOrders(orders: Dict[] = []): Dict[] {
+        return orders.map(order => Object.keys(order).reduce((out: Dict, key) => {
+            const value = order[key];
+            out[key] = (typeof value === 'number' || typeof value === 'bigint') ? String(value) : value;
+            return out;
+        }, {}));
+    }
+
+    /**
+     * Modifies multiple LIMIT orders
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Modify-Multiple-Orders
+     */
+    async futuresModifyMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]> {
+        return await this.privateFuturesRequest('v1/batchOrders', { batchOrders: JSON.stringify(this.stringifyBatchOrders(orders)) }, 'PUT');
+    }
+
+    /**
+     * Order modification history
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Get-Order-Modify-History
+     */
+    async futuresOrderAmendment(symbol: string, params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/orderAmendment', this.extend({ symbol }, params));
+    }
+
+    /**
+     * Validates a new order without sending it to the matching engine
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/New-Order-Test
+     */
+    async futuresTestOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}) {
+        const request: Dict = { symbol, side, type };
+        if (quantity) request.quantity = quantity;
+        if (price) request.price = price;
+        if (!params.timeInForce && type.includes('LIMIT')) request.timeInForce = 'GTX';
+        if (!params.newClientOrderId) request.newClientOrderId = this.CONTRACT_PREFIX + this.uuid22();
+        return await this.privateFuturesRequest('v1/order/test', this.extend(request, params), 'POST');
+    }
+
+    /**
+     * Queries a single open order
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Query-Current-Open-Order
+     * @param {object} params - orderId or origClientOrderId
+     */
+    async futuresOpenOrder(symbol: string, params: Dict = {}): Promise<FuturesOrder> {
+        return await this.privateFuturesRequest('v1/openOrder', this.extend({ symbol }, params));
+    }
+
+    async futuresOrderRateLimit(params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/rateLimit/order', params);
+    }
+
+    async futuresMultiAssetsMargin(params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/multiAssetsMargin', params);
+    }
+
+    async futuresChangeMultiAssetsMargin(multiAssetsMargin: boolean | string, params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/multiAssetsMargin', this.extend({ multiAssetsMargin: String(multiAssetsMargin) }, params), 'POST');
+    }
+
+    async futuresAccountConfig(params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/accountConfig', params);
+    }
+
+    async futuresFeeBurn(params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/feeBurn', params);
+    }
+
+    async futuresChangeFeeBurn(feeBurn: boolean | string, params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/feeBurn', this.extend({ feeBurn: String(feeBurn) }, params), 'POST');
+    }
+
+    async futuresSymbolAdlRisk(symbol?: string, params: Dict = {}) {
+        if (symbol) params.symbol = symbol;
+        return await this.publicFuturesRequest('v1/symbolAdlRisk', params);
+    }
+
+    async futuresFundingInfo(params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/fundingInfo', params);
+    }
+
+    async futuresContinuousKlines(pair: string, contractType = 'PERPETUAL', interval: Interval = '30m', params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/continuousKlines', this.extend({ pair, contractType, interval }, params));
+    }
+
+    async futuresIndexPriceKlines(pair: string, interval: Interval = '30m', params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/indexPriceKlines', this.extend({ pair, interval }, params));
+    }
+
+    async futuresMarkPriceKlines(symbol: string, interval: Interval = '30m', params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/markPriceKlines', this.extend({ symbol, interval }, params));
+    }
+
+    async futuresPremiumIndexKlines(symbol: string, interval: Interval = '30m', params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/premiumIndexKlines', this.extend({ symbol, interval }, params));
+    }
+
+    /**
+     * Order book including RPI orders
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Order-Book-RPI
+     */
+    async futuresRpiDepth(symbol: string, params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/rpiDepth', this.extend({ symbol }, params));
+    }
+
+    async futuresConstituents(symbol: string, params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/constituents', this.extend({ symbol }, params));
+    }
+
+    async futuresIndexInfo(symbol?: string, params: Dict = {}) {
+        if (symbol) params.symbol = symbol;
+        return await this.publicFuturesRequest('v1/indexInfo', params);
+    }
+
+    async futuresAssetIndex(symbol?: string, params: Dict = {}) {
+        if (symbol) params.symbol = symbol;
+        return await this.publicFuturesRequest('v1/assetIndex', params);
+    }
+
+    async futuresInsuranceBalance(symbol?: string, params: Dict = {}) {
+        if (symbol) params.symbol = symbol;
+        return await this.publicFuturesRequest('v1/insuranceBalance', params);
+    }
+
+    async futuresTradingSchedule(params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/tradingSchedule', params);
+    }
+
+    // futures convert
+    async futuresConvertExchangeInfo(params: Dict = {}) {
+        return await this.publicFuturesRequest('v1/convert/exchangeInfo', params);
+    }
+
+    /**
+     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/convert/Send-quote-request
+     * @param {object} params - fromAmount or toAmount, validTime
+     */
+    async futuresConvertGetQuote(fromAsset: string, toAsset: string, params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/convert/getQuote', this.extend({ fromAsset, toAsset }, params), 'POST');
+    }
+
+    async futuresConvertAcceptQuote(quoteId: string, params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/convert/acceptQuote', this.extend({ quoteId }, params), 'POST');
+    }
+
+    async futuresConvertOrderStatus(params: Dict = {}) {
+        return await this.privateFuturesRequest('v1/convert/orderStatus', params);
+    }
+
+    // futures statistics (/futures/data)
+    async futuresOpenInterestHist(symbol: string, period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'openInterestHist', this.extend({ symbol, period }, params));
+    }
+
+    async futuresTopLongShortAccountRatio(symbol: string, period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'topLongShortAccountRatio', this.extend({ symbol, period }, params));
+    }
+
+    async futuresTopLongShortPositionRatio(symbol: string, period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'topLongShortPositionRatio', this.extend({ symbol, period }, params));
+    }
+
+    async futuresGlobalLongShortAccountRatio(symbol: string, period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'globalLongShortAccountRatio', this.extend({ symbol, period }, params));
+    }
+
+    async futuresTakerLongShortRatio(symbol: string, period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'takerlongshortRatio', this.extend({ symbol, period }, params));
+    }
+
+    async futuresBasis(pair: string, contractType = 'PERPETUAL', period = '5m', params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'basis', this.extend({ pair, contractType, period, limit: 30 }, params));
+    }
+
+    async futuresDeliveryPrice(pair: string, params: Dict = {}) {
+        return await this.publicRequest(this.getFuturesDataUrl() + 'delivery-price', this.extend({ pair }, params));
     }
 
     // futures websockets support: ticker bookTicker miniTicker aggTrade markPrice
@@ -5237,7 +5995,7 @@ export default class Binance {
 
     async deliveryHistoricalTrades(symbol: string, params: Dict = {}) {
         params.symbol = symbol;
-        return await this.publicDeliveryRequest('v1/historicalTrades', params);
+        return await this.marketDataDeliveryRequest('v1/historicalTrades', params);
     }
 
     async deliveryAggTrades(symbol: string, params: Dict = {}) {
@@ -5270,7 +6028,7 @@ export default class Binance {
 
     async deliveryLiquidationOrders(symbol?: string, params: Dict = {}) {
         if (symbol) params.symbol = symbol;
-        return await this.publicDeliveryRequest('v1/allForceOrders', params);
+        return await this.privateDeliveryRequest('v1/forceOrders', params);
     }
 
     async deliveryPositionRisk(params: Dict = {}) {
@@ -5396,6 +6154,115 @@ export default class Binance {
     async deliveryChangePositionSideDual(dualSidePosition, params: Dict = {}) {
         params.dualSidePosition = dualSidePosition;
         return await this.privateDeliveryRequest('v1/positionSide/dual', params, 'POST');
+    }
+
+    // ------ COIN-M futures: additional endpoints ------ //
+
+    /**
+     * Places a conditional (algo) order
+     * @see https://developers.binance.com/docs/derivatives/coin-margined-futures/trade/rest-api/New-Algo-Order
+     * @param {object} params - triggerPrice, workingType, clientAlgoId...
+     */
+    async deliveryAlgoOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesAlgoOrder> {
+        const request: Dict = { symbol, side, type };
+        if (quantity) request.quantity = quantity;
+        if (!params.positionSide && this.Options.hedgeMode) request.positionSide = side === 'BUY' ? 'LONG' : 'SHORT';
+        if (price) request.price = price;
+        if (!params.timeInForce && (type === 'STOP' || type === 'TAKE_PROFIT')) request.timeInForce = 'GTC';
+        if (!params.clientAlgoId) request.clientAlgoId = this.CONTRACT_PREFIX + this.uuid22();
+        if (!params.algoType) request.algoType = 'CONDITIONAL';
+        const payload = this.extend(request, params);
+        if (payload.stopPrice && !payload.triggerPrice) {
+            payload.triggerPrice = payload.stopPrice;
+            delete payload.stopPrice;
+        }
+        return await this.privateDeliveryRequest('v1/algoOrder', payload, 'POST');
+    }
+
+    /**
+     * @param {object} params - algoId or clientAlgoId
+     */
+    async deliveryAlgoOrderStatus(params: Dict = {}): Promise<FuturesAlgoOrder> {
+        return await this.privateDeliveryRequest('v1/algoOrder', params);
+    }
+
+    async deliveryCancelAlgoOrder(algoId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder> {
+        if (algoId) params.algoId = algoId;
+        return await this.privateDeliveryRequest('v1/algoOrder', params, 'DELETE');
+    }
+
+    async deliveryCancelAllAlgo(symbol: string, params: Dict = {}) {
+        params.symbol = symbol;
+        return await this.privateDeliveryRequest('v1/algoOpenOrders', params, 'DELETE');
+    }
+
+    async deliveryOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
+        if (symbol) params.symbol = symbol;
+        return await this.privateDeliveryRequest('v1/openAlgoOrders', params);
+    }
+
+    async deliveryAllAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
+        if (symbol) params.symbol = symbol;
+        return await this.privateDeliveryRequest('v1/allAlgoOrders', params);
+    }
+
+    /**
+     * Modifies a LIMIT order
+     * @see https://developers.binance.com/docs/derivatives/coin-margined-futures/trade/rest-api/Modify-Order
+     * @param {object} params - orderId or origClientOrderId, quantity and/or price
+     */
+    async deliveryModifyOrder(symbol: string, side: string, params: Dict = {}): Promise<FuturesOrder> {
+        return await this.privateDeliveryRequest('v1/order', this.extend({ symbol, side }, params), 'PUT');
+    }
+
+    async deliveryModifyMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]> {
+        return await this.privateDeliveryRequest('v1/batchOrders', { batchOrders: JSON.stringify(this.stringifyBatchOrders(orders)) }, 'PUT');
+    }
+
+    async deliveryMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]> {
+        for (let i = 0; i < orders.length; i++) {
+            if (!orders[i].newClientOrderId) orders[i].newClientOrderId = this.CONTRACT_PREFIX + this.uuid22();
+        }
+        return await this.privateDeliveryRequest('v1/batchOrders', { batchOrders: JSON.stringify(orders) }, 'POST');
+    }
+
+    /**
+     * @param {object} params - orderIdList or origClientOrderIdList (JSON array string)
+     */
+    async deliveryCancelMultipleOrders(symbol: string, params: Dict = {}) {
+        return await this.privateDeliveryRequest('v1/batchOrders', this.extend({ symbol }, params), 'DELETE');
+    }
+
+    async deliveryOrderAmendment(symbol: string, params: Dict = {}) {
+        return await this.privateDeliveryRequest('v1/orderAmendment', this.extend({ symbol }, params));
+    }
+
+    async deliveryOpenOrder(symbol: string, params: Dict = {}): Promise<FuturesOrder> {
+        return await this.privateDeliveryRequest('v1/openOrder', this.extend({ symbol }, params));
+    }
+
+    async deliveryForceOrders(params: Dict = {}) {
+        return await this.privateDeliveryRequest('v1/forceOrders', params);
+    }
+
+    async deliveryDeleverageQuantile(params: Dict = {}) {
+        return await this.privateDeliveryRequest('v1/adlQuantile', params);
+    }
+
+    async deliveryFundingInfo(params: Dict = {}) {
+        return await this.publicDeliveryRequest('v1/fundingInfo', params);
+    }
+
+    async deliveryFundingRate(symbol: string, params: Dict = {}) {
+        return await this.publicDeliveryRequest('v1/fundingRate', this.extend({ symbol }, params));
+    }
+
+    async deliveryPremiumIndexKlines(symbol: string, interval: Interval = '30m', params: Dict = {}) {
+        return await this.publicDeliveryRequest('v1/premiumIndexKlines', this.extend({ symbol, interval }, params));
+    }
+
+    async deliveryConstituents(symbol: string, params: Dict = {}) {
+        return await this.publicDeliveryRequest('v1/constituents', this.extend({ symbol }, params));
     }
 
     //** Margin methods */
@@ -5541,8 +6408,9 @@ export default class Binance {
      * @return {undefined}
      */
     async mgTransferMainToMargin(asset: string, amount: number, params: Dict = {}) {
-        params = this.extend({ asset: asset, amount: amount, type: 1 }, params);
-        return await this.privateSapiRequest('v1/margin/transfer', params, 'POST');
+        // POST /sapi/v1/margin/transfer was removed by Binance, cross margin transfers go through the universal transfer endpoint
+        params = this.extend({ asset: asset, amount: amount, type: 'MAIN_MARGIN' }, params);
+        return await this.privateSapiRequest('v1/asset/transfer', params, 'POST');
     }
 
     /**
@@ -5552,8 +6420,9 @@ export default class Binance {
      * @return {undefined}
      */
     async mgTransferMarginToMain(asset: string, amount: number, params: Dict = {}) {
-        const parameters = Object.assign({ asset: asset, amount: amount, type: 2 });
-        return await this.privateSapiRequest('v1/margin/transfer', this.extend(parameters, params), 'POST');
+        // POST /sapi/v1/margin/transfer was removed by Binance, cross margin transfers go through the universal transfer endpoint
+        const parameters = Object.assign({ asset: asset, amount: amount, type: 'MARGIN_MAIN' });
+        return await this.privateSapiRequest('v1/asset/transfer', this.extend(parameters, params), 'POST');
     }
     // /**
     // * Universal Transfer requires API permissions enabled
@@ -5627,7 +6496,7 @@ export default class Binance {
      * @return {undefined}
      */
     async maxTransferable(asset: string) {
-        return await this.privateSpotRequest('v1/margin/maxTransferable', { asset: asset });
+        return await this.privateSapiRequest('v1/margin/maxTransferable', { asset: asset });
     }
 
     /**
@@ -5644,8 +6513,9 @@ export default class Binance {
         const isolatedObj = isIsolated === 'TRUE' ? {
             isIsolated,
             symbol
-        } : {};
-        return await this.privateSapiRequest('v1/margin/loan', this.extend({ ...parameters, ...isolatedObj }, params), 'POST');
+        } : { isIsolated: 'FALSE' };
+        // POST /sapi/v1/margin/loan was replaced by POST /sapi/v1/margin/borrow-repay
+        return await this.privateSapiRequest('v1/margin/borrow-repay', this.extend({ ...parameters, ...isolatedObj, type: 'BORROW' }, params), 'POST');
     }
 
     /**
@@ -5654,9 +6524,10 @@ export default class Binance {
      * @param {object} options - additional options
      * @return {undefined}
      */
-    async mgQueryLoan(asset: string, options) {
-        const parameters = Object.assign({ asset: asset }, options);
-        return await this.privateSapiRequest('v1/margin/loan', { ...parameters }, 'GET');
+    async mgQueryLoan(asset: string, options: Dict = {}) {
+        // GET /sapi/v1/margin/loan was replaced by GET /sapi/v1/margin/borrow-repay
+        const parameters = Object.assign({ asset: asset, type: 'BORROW' }, options);
+        return await this.privateSapiRequest('v1/margin/borrow-repay', { ...parameters }, 'GET');
     }
 
     /**
@@ -5666,8 +6537,9 @@ export default class Binance {
      * @return {undefined}
      */
     async mgQueryRepay(asset: string, params: Dict = {}) {
-        const parameters = Object.assign({ asset: asset }, params);
-        return await this.privateSapiRequest('v1/margin/repay', { ...parameters }, 'GET');
+        // GET /sapi/v1/margin/repay was replaced by GET /sapi/v1/margin/borrow-repay
+        const parameters = Object.assign({ asset: asset, type: 'REPAY' }, params);
+        return await this.privateSapiRequest('v1/margin/borrow-repay', { ...parameters }, 'GET');
     }
 
     /**
@@ -5684,8 +6556,9 @@ export default class Binance {
         const isolatedObj = isIsolated === 'TRUE' ? {
             isIsolated,
             symbol
-        } : {};
-        return await this.privateSapiRequest('v1/margin/repay', this.extend({ ...parameters, ...isolatedObj }, params), 'POST');
+        } : { isIsolated: 'FALSE' };
+        // POST /sapi/v1/margin/repay was replaced by POST /sapi/v1/margin/borrow-repay
+        return await this.privateSapiRequest('v1/margin/borrow-repay', this.extend({ ...parameters, ...isolatedObj, type: 'REPAY' }, params), 'POST');
     }
 
     /**
@@ -5694,8 +6567,7 @@ export default class Binance {
      * @return {undefined}
      */
     async mgAccount(isIsolated = false, params: Dict = {}) {
-        let endpoint = 'v1/margin';
-        endpoint += (isIsolated) ? '/isolated' : '' + '/account';
+        const endpoint = isIsolated ? 'v1/margin/isolated/account' : 'v1/margin/account';
         return await this.privateSapiRequest(endpoint, params);
     }
     /**
@@ -6192,7 +7064,7 @@ export default class Binance {
                 // Subscribe using userDataStream.subscribe.signature method
                 const timestamp = Date.now();
                 const query = `apiKey=${this.APIKEY}&timestamp=${timestamp}`;
-                const signature = this.generateSignature(query);
+                const signature = this.generateSignature(query, false);
 
                 const result = await this.sendWsApiRequest(connectionId, 'userDataStream.subscribe.signature', {
                     apiKey: this.APIKEY,
@@ -6208,7 +7080,13 @@ export default class Binance {
                 if (subscribed_callback) subscribed_callback(connectionId);
             } catch (error) {
                 this.Options.log('User Data Stream subscription error:', error.message);
-                if (reconnect) setTimeout(reconnect, 5000);
+                // close the failed connection so that retries never leak sockets
+                this.terminateWsApi(connectionId, false);
+                if (this.isWsApiAuthError(error)) {
+                    this.Options.log('User Data Stream: authentication failed, not retrying. Check your API key/secret.');
+                    return;
+                }
+                if (this.Options.reconnect) setTimeout(reconnect, 5000);
             }
         });
     }
@@ -6305,7 +7183,13 @@ export default class Binance {
                     if (subscribed_callback) subscribed_callback(connectionId);
                 } catch (error) {
                     this.Options.log('Margin Data Stream subscription error:', error.message);
-                    if (reconnect) setTimeout(reconnect, 5000);
+                    // close the failed connection so that retries never leak sockets
+                    this.terminateWsApi(connectionId, false);
+                    if (this.isWsApiAuthError(error)) {
+                        this.Options.log('Margin Data Stream: authentication failed, not retrying.');
+                        return;
+                    }
+                    if (this.Options.reconnect) setTimeout(reconnect, 5000);
                 }
             });
         }).catch((error: any) => {
@@ -6322,25 +7206,25 @@ export default class Binance {
      * @param {function} order_update_callback
      * @param {Function} subscribed_callback - subscription callback
      */
-    userFutureData(all_updates_callback?: Callback, margin_call_callback?: Callback, account_update_callback?: Callback, order_update_callback?: Callback, subscribed_callback?: Callback, account_config_update_callback?: Callback) {
-        // const url = (this.Options.test) ? this.fapiTest : this.fapi;
+    userFutureData(all_updates_callback?: Callback, margin_call_callback?: Callback, account_update_callback?: Callback, order_update_callback?: Callback, subscribed_callback?: Callback, account_config_update_callback?: Callback, algo_update_callback?: Callback) {
         const url = this.getFapiUrl();
 
         const reconnect = () => {
-            if (this.Options.reconnect) this.userFutureData(all_updates_callback, margin_call_callback, account_update_callback, order_update_callback, subscribed_callback);
+            if (this.Options.reconnect) this.userFutureData(all_updates_callback, margin_call_callback, account_update_callback, order_update_callback, subscribed_callback, account_config_update_callback, algo_update_callback);
         };
 
-        // const response = await this.apiRequest(url + 'v1/listenKey', {}, 'POST');
         this.apiRequest(url + 'v1/listenKey', {}, 'POST').then((response: any) => {
             this.Options.listenFutureKey = response.listenKey;
             const self = this;
             const keepAlive = this.futuresListenKeyKeepAlive;
-            setTimeout(async function userDataKeepAlive() { // keepalive
+            // only one keepalive loop per stream, a reconnect replaces the previous one
+            if (this.futuresListenKeyTimer) clearTimeout(this.futuresListenKeyTimer);
+            this.futuresListenKeyTimer = setTimeout(async function userDataKeepAlive() { // keepalive
                 try {
                     await self.apiRequest(url + 'v1/listenKey?listenKey=' + self.Options.listenFutureKey, {}, 'PUT');
-                    setTimeout(userDataKeepAlive, keepAlive); // 30 minute keepalive
+                    self.futuresListenKeyTimer = setTimeout(userDataKeepAlive, keepAlive); // 30 minute keepalive
                 } catch (error) {
-                    setTimeout(userDataKeepAlive, 60000); // retry in 1 minute
+                    self.futuresListenKeyTimer = setTimeout(userDataKeepAlive, 60000); // retry in 1 minute
                 }
             }, keepAlive); // 30 minute keepalive
             this.Options.futures_all_updates_callback = all_updates_callback;
@@ -6348,12 +7232,22 @@ export default class Binance {
             this.Options.future_account_update_callback = account_update_callback;
             this.Options.future_account_config_update_callback = account_config_update_callback;
             this.Options.future_order_update_callback = order_update_callback;
-            const subscription = this.futuresSubscribe(this.Options.listenFutureKey, this.userFutureDataHandler.bind(this), { reconnect });
+            this.Options.future_algo_update_callback = algo_update_callback;
+            let subscription: any = undefined;
+            const handler = (data: any) => {
+                this.userFutureDataHandler(data);
+                // the listenKey is no longer valid: drop the socket, the close handler requests a new key
+                if (data && data.e === 'listenKeyExpired') {
+                    this.Options.log('Futures user data stream: listenKey expired, resubscribing');
+                    if (subscription) subscription.terminate();
+                }
+            };
+            subscription = this.futuresSubscribe(this.Options.listenFutureKey, handler, { reconnect });
             if (subscribed_callback) subscribed_callback(subscription.endpoint);
-
+        }).catch((error: any) => {
+            this.Options.log('Failed to obtain futures listenKey:', error.message);
+            if (this.Options.reconnect && !this.isRestAuthError(error)) setTimeout(reconnect, 5000);
         });
-        // const response = await this.apiRequest(url + 'v1/listenKey', {}, 'POST');
-
     }
 
     /**
@@ -6362,61 +7256,72 @@ export default class Binance {
    * @param {function} account_update_callback
    * @param {function} order_update_callback
    * @param {Function} subscribed_callback - subscription callback
+   * @param {function} account_config_update_callback
    */
     userDeliveryData(
-        margin_call_callback: Callback,
+        margin_call_callback?: Callback,
         account_update_callback?: Callback,
         order_update_callback?: Callback,
-        subscribed_callback?: Callback
+        subscribed_callback?: Callback,
+        account_config_update_callback?: Callback
     ) {
         const url = this.getDapiUrl();
 
-        const reconnect = async () => {
+        const reconnect = () => {
             if (this.Options.reconnect)
-                await this.userDeliveryData(
+                this.userDeliveryData(
                     margin_call_callback,
                     account_update_callback,
                     order_update_callback,
-                    subscribed_callback
+                    subscribed_callback,
+                    account_config_update_callback
                 );
         };
 
         this.apiRequest(url + "v1/listenKey", {}, "POST").then((response: any) => {
             this.Options.listenDeliveryKey = response.listenKey;
-            const getDeliveryKey = () => this.Options.listenDeliveryKey;
             const self = this;
             const keepAlive = this.futuresListenKeyKeepAlive;
-            setTimeout(async function userDataKeepAlive() {
-                // keepalive
+            // only one keepalive loop per stream, a reconnect replaces the previous one
+            if (this.deliveryListenKeyTimer) clearTimeout(this.deliveryListenKeyTimer);
+            this.deliveryListenKeyTimer = setTimeout(async function userDataKeepAlive() {
                 try {
-                    await self.apiRequest(
-                        url +
-                        "v1/listenKey?listenKey=" +
-                        getDeliveryKey(),
-                        {},
-                        "PUT"
-                    );
-                    // function (err: any) {
-                    //     if (err) setTimeout(userDataKeepAlive, 60000);
-                    //     // retry in 1 minute
-                    setTimeout(userDataKeepAlive, keepAlive); // 30 minute keepalive
+                    await self.apiRequest(url + "v1/listenKey?listenKey=" + self.Options.listenDeliveryKey, {}, "PUT");
+                    self.deliveryListenKeyTimer = setTimeout(userDataKeepAlive, keepAlive); // 30 minute keepalive
                 } catch (error) {
-                    setTimeout(userDataKeepAlive, 60000); // retry in 1 minute
+                    self.deliveryListenKeyTimer = setTimeout(userDataKeepAlive, 60000); // retry in 1 minute
                 }
             }, keepAlive); // 30 minute keepalive
             this.Options.delivery_margin_call_callback = margin_call_callback;
             this.Options.delivery_account_update_callback = account_update_callback;
             this.Options.delivery_order_update_callback = order_update_callback;
-            const subscription = this.deliverySubscribe(
+            this.Options.delivery_account_config_update_callback = account_config_update_callback;
+            let subscription: any = undefined;
+            const handler = (data: any) => {
+                this.userDeliveryDataHandler(data);
+                // the listenKey is no longer valid: drop the socket, the close handler requests a new key
+                if (data && data.e === 'listenKeyExpired') {
+                    this.Options.log('Delivery user data stream: listenKey expired, resubscribing');
+                    if (subscription) subscription.terminate();
+                }
+            };
+            subscription = this.deliverySubscribe(
                 this.Options.listenDeliveryKey,
-                this.userDeliveryDataHandler.bind(this),
+                handler,
                 { reconnect }
             );
             if (subscribed_callback) subscribed_callback(subscription.endpoint);
-
+        }).catch((error: any) => {
+            this.Options.log('Failed to obtain delivery listenKey:', error.message);
+            if (this.Options.reconnect && !this.isRestAuthError(error)) setTimeout(reconnect, 5000);
         });
+    }
 
-        // }
+    /**
+     * Whether a REST error body is an authentication failure that retrying cannot fix
+     */
+    isRestAuthError(error: any): boolean {
+        return /"code":\s*-(1022|2008|2014|2015)\b/.test(String(error?.message));
     }
 
     // /**
@@ -6665,6 +7570,46 @@ export default class Binance {
         } else {
             const symbol = symbols;
             subscription = this.subscribe(symbol.toLowerCase() + '@aggTrade', callback, reconnect);
+        }
+        return (subscription as any).url;
+    }
+
+    /**
+     * Websocket reference price stream
+     * @param {array/string} symbols - an array or string of symbols to query
+     * @param {function} callback - callback function
+     * @return {string} the websocket endpoint
+     */
+    referencePriceStream(symbols: string[] | string, callback: Callback) {
+        const reconnect = () => {
+            if (this.Options.reconnect) this.referencePriceStream(symbols, callback);
+        };
+        let subscription;
+        if (Array.isArray(symbols)) {
+            if (!this.isArrayUnique(symbols)) throw Error('referencePrice: "symbols" cannot contain duplicate elements.');
+            subscription = this.subscribeCombined(symbols.map(symbol => symbol.toLowerCase() + '@referencePrice'), callback, reconnect);
+        } else {
+            subscription = this.subscribe((symbols as string).toLowerCase() + '@referencePrice', callback, reconnect);
+        }
+        return (subscription as any).url;
+    }
+
+    /**
+     * Websocket block trade stream
+     * @param {array/string} symbols - an array or string of symbols to query
+     * @param {function} callback - callback function
+     * @return {string} the websocket endpoint
+     */
+    blockTradeStream(symbols: string[] | string, callback: Callback) {
+        const reconnect = () => {
+            if (this.Options.reconnect) this.blockTradeStream(symbols, callback);
+        };
+        let subscription;
+        if (Array.isArray(symbols)) {
+            if (!this.isArrayUnique(symbols)) throw Error('blockTrade: "symbols" cannot contain duplicate elements.');
+            subscription = this.subscribeCombined(symbols.map(symbol => symbol.toLowerCase() + '@blockTrade'), callback, reconnect);
+        } else {
+            subscription = this.subscribe((symbols as string).toLowerCase() + '@blockTrade', callback, reconnect);
         }
         return (subscription as any).url;
     }
