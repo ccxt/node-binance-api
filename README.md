@@ -2186,3 +2186,377 @@ binance.setOption( 'verbose', true );
 
 ![Downloads](https://img.shields.io/npm/dt/node-binance-api.svg?style=for-the-badge&maxAge=86400) ![Stars](https://img.shields.io/github/stars/jaggedsoft/node-binance-api.svg?style=for-the-badge&label=Stars) ![Contributors](https://img.shields.io/github/contributors/jaggedsoft/node-binance-api.svg?style=for-the-badge&maxAge=86400)
 [![CCXT on X](https://img.shields.io/twitter/follow/ccxt_official.svg?style=social)](https://x.com/ccxt_official)
+
+## Available endpoints
+
+Each table maps a library method to the Binance endpoint, WebSocket API method or stream it uses. REST and WebSocket API methods return a promise; stream methods take a callback.
+
+<details>
+<summary><b>Click to expand the full list of available endpoints</b></summary>
+
+<details>
+<summary>Spot REST API (<code>/api</code>)</summary>
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `account` | GET | `/api/v3/account` |
+| `balance` | GET | `/api/v3/account` |
+| `accountCommission` | GET | `/api/v3/account/commission` |
+| `aggTrades` | GET | `/api/v3/aggTrades` |
+| `allOrderLists` | GET | `/api/v3/allOrderList` |
+| `allOrders` | GET | `/api/v3/allOrders` |
+| `avgPrice` | GET | `/api/v3/avgPrice` |
+| `depth` | GET | `/api/v3/depth` |
+| `exchangeInfo` | GET | `/api/v3/exchangeInfo` |
+| `executionRules` | GET | `/api/v3/executionRules` |
+| `historicalBlockTrades` | GET | `/api/v3/historicalBlockTrades` |
+| `historicalTrades` | GET | `/api/v3/historicalTrades` |
+| `candlesticks` | GET | `/api/v3/klines` |
+| `myAllocations` | GET | `/api/v3/myAllocations` |
+| `myFilters` | GET | `/api/v3/myFilters` |
+| `myPreventedMatches` | GET | `/api/v3/myPreventedMatches` |
+| `myTrades` | GET | `/api/v3/myTrades` |
+| `trades` | GET | `/api/v3/myTrades` |
+| `openOrderLists` | GET | `/api/v3/openOrderList` |
+| `cancelAll` | DELETE | `/api/v3/openOrders` |
+| `cancelAllOrders` | DELETE | `/api/v3/openOrders` |
+| `openOrders` | GET | `/api/v3/openOrders` |
+| `cancel` | DELETE | `/api/v3/order` |
+| `orderStatus` | GET | `/api/v3/order` |
+| `buy / sell / limitOrder` | POST | `/api/v3/order` |
+| `marketBuy / marketSell` | POST | `/api/v3/order` |
+| `marketBuyWithCost / marketSellWithCost` | POST | `/api/v3/order` |
+| `order` | POST | `/api/v3/order` |
+| `amendOrderKeepPriority` | PUT | `/api/v3/order/amend/keepPriority` |
+| `orderAmendments` | GET | `/api/v3/order/amendments` |
+| `cancelReplace` | POST | `/api/v3/order/cancelReplace` |
+| `order (params.test)` | POST | `/api/v3/order/test` |
+| `cancelOrderList` | DELETE | `/api/v3/orderList` |
+| `orderListStatus` | GET | `/api/v3/orderList` |
+| `ocoOrder` | POST | `/api/v3/orderList/oco` |
+| `order (type OCO)` | POST | `/api/v3/orderList/oco` |
+| `opoOrder` | POST | `/api/v3/orderList/opo` |
+| `opocoOrder` | POST | `/api/v3/orderList/opoco` |
+| `otoOrder` | POST | `/api/v3/orderList/oto` |
+| `otocoOrder` | POST | `/api/v3/orderList/otoco` |
+| `orderList` | POST | `/api/v3/orderList/{oco,oto,otoco,opo,opoco}` |
+| `ping` | GET | `/api/v3/ping` |
+| `orderRateLimit` | GET | `/api/v3/rateLimit/order` |
+| `referencePrice` | GET | `/api/v3/referencePrice` |
+| `referencePriceCalculation` | GET | `/api/v3/referencePrice/calculation` |
+| `sorOrder` | POST | `/api/v3/sor/order` |
+| `sorOrder (params.test)` | POST | `/api/v3/sor/order/test` |
+| `rollingTicker` | GET | `/api/v3/ticker` |
+| `dailyStats` | GET | `/api/v3/ticker/24hr` |
+| `prevDay` | GET | `/api/v3/ticker/24hr` |
+| `ticker24h` | GET | `/api/v3/ticker/24hr` |
+| `bookTickers` | GET | `/api/v3/ticker/bookTicker` |
+| `prices` | GET | `/api/v3/ticker/price` |
+| `tickerPrice` | GET | `/api/v3/ticker/price` |
+| `tradingDayTicker` | GET | `/api/v3/ticker/tradingDay` |
+| `time` | GET | `/api/v3/time` |
+| `useServerTime` | GET | `/api/v3/time` |
+| `recentTrades` | GET | `/api/v3/trades` |
+| `uiKlines` | GET | `/api/v3/uiKlines` |
+
+</details>
+
+<details>
+<summary>Wallet, Margin and Transfers (<code>/sapi</code>)</summary>
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `apiPermission` | GET | `/sapi/v1/account/apiRestrictions` |
+| `accountStatus` | GET | `/sapi/v1/account/status` |
+| `assetDetail` | GET | `/sapi/v1/asset/assetDetail` |
+| `assetDividendRecord` | GET | `/sapi/v1/asset/assetDividend` |
+| `dustLog` | GET | `/sapi/v1/asset/dribblet` |
+| `dustTransfer` | POST | `/sapi/v1/asset/dust` |
+| `tradeFee` | GET | `/sapi/v1/asset/tradeFee` |
+| `mgTransferMainToMargin` | POST | `/sapi/v1/asset/transfer` |
+| `mgTransferMarginToMain` | POST | `/sapi/v1/asset/transfer` |
+| `universalTransfer` | POST | `/sapi/v1/asset/transfer` |
+| `depositAddress` | GET | `/sapi/v1/capital/deposit/address` |
+| `depositAddressList` | GET | `/sapi/v1/capital/deposit/address/list` |
+| `depositHistory` | GET | `/sapi/v1/capital/deposit/hisrec` |
+| `withdraw` | POST | `/sapi/v1/capital/withdraw/apply` |
+| `withdrawHistory` | GET | `/sapi/v1/capital/withdraw/history` |
+| `futuresHistDataLink` | GET | `/sapi/v1/futures/histDataLink` |
+| `futuresTransferAsset` | POST | `/sapi/v1/futures/transfer` |
+| `transferBetweenMainAndFutures` | POST | `/sapi/v1/futures/transfer` |
+| `transferMainToDelivery / transferDeliveryToMain` | POST | `/sapi/v1/futures/transfer` |
+| `transferMainToFutures / transferFuturesToMain` | POST | `/sapi/v1/futures/transfer` |
+| `mgAccount` | GET | `/sapi/v1/margin/account` |
+| `mgAllOrders` | GET | `/sapi/v1/margin/allOrders` |
+| `mgQueryLoan` | GET | `/sapi/v1/margin/borrow-repay` |
+| `mgQueryRepay` | GET | `/sapi/v1/margin/borrow-repay` |
+| `mgBorrow` | POST | `/sapi/v1/margin/borrow-repay` |
+| `mgRepay` | POST | `/sapi/v1/margin/borrow-repay` |
+| `mgAccount (isolated)` | GET | `/sapi/v1/margin/isolated/account` |
+| `maxBorrowable` | GET | `/sapi/v1/margin/maxBorrowable` |
+| `maxTransferable` | GET | `/sapi/v1/margin/maxTransferable` |
+| `mgTrades` | GET | `/sapi/v1/margin/myTrades` |
+| `mgCancelOrders` | DELETE | `/sapi/v1/margin/openOrders` |
+| `mgOpenOrders` | GET | `/sapi/v1/margin/openOrders` |
+| `mgCancel` | DELETE | `/sapi/v1/margin/order` |
+| `mgOrderStatus` | GET | `/sapi/v1/margin/order` |
+| `marginOrder / mgOrder` | POST | `/sapi/v1/margin/order` |
+| `mgBuy / mgSell / mgMarketBuy / mgMarketSell` | POST | `/sapi/v1/margin/order` |
+| `lending` | GET | `/sapi/v1/simple-earn/account` |
+| `systemStatus` | GET | `/sapi/v1/system/status` |
+| `userMarginData (listen token)` | POST | `/sapi/v1/userListenToken` |
+
+</details>
+
+<details>
+<summary>USDⓈ-M Futures REST API (<code>/fapi</code>)</summary>
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `futuresAccountConfig` | GET | `/fapi/v1/accountConfig` |
+| `futuresDeleverageQuantile` | GET | `/fapi/v1/adlQuantile` |
+| `futuresAggTrades` | GET | `/fapi/v1/aggTrades` |
+| `futuresCancelAll` | DELETE | `/fapi/v1/algoOpenOrders` |
+| `futuresCancelAllAlgo` | DELETE | `/fapi/v1/algoOpenOrders` |
+| `futuresCancel` | DELETE | `/fapi/v1/algoOrder` |
+| `futuresCancelAlgoOrder` | DELETE | `/fapi/v1/algoOrder` |
+| `futuresAlgoOrderStatus` | GET | `/fapi/v1/algoOrder` |
+| `futuresOrderStatus` | GET | `/fapi/v1/algoOrder` |
+| `futuresAlgoOrder` | POST | `/fapi/v1/algoOrder` |
+| `futuresOrder` | POST | `/fapi/v1/algoOrder` |
+| `futuresAllAlgoOrders` | GET | `/fapi/v1/allAlgoOrders` |
+| `futuresCancelAll` | DELETE | `/fapi/v1/allOpenOrders` |
+| `futuresAllOrders` | GET | `/fapi/v1/allOrders` |
+| `futuresTradingStatus` | GET | `/fapi/v1/apiTradingStatus` |
+| `futuresAssetIndex` | GET | `/fapi/v1/assetIndex` |
+| `futuresCancelMultipleOrders` | DELETE | `/fapi/v1/batchOrders` |
+| `futuresMultipleOrders` | POST | `/fapi/v1/batchOrders` |
+| `futuresModifyMultipleOrders` | PUT | `/fapi/v1/batchOrders` |
+| `futuresCommissionRate` | GET | `/fapi/v1/commissionRate` |
+| `futuresConstituents` | GET | `/fapi/v1/constituents` |
+| `futuresContinuousKlines` | GET | `/fapi/v1/continuousKlines` |
+| `futuresConvertAcceptQuote` | POST | `/fapi/v1/convert/acceptQuote` |
+| `futuresConvertExchangeInfo` | GET | `/fapi/v1/convert/exchangeInfo` |
+| `futuresConvertGetQuote` | POST | `/fapi/v1/convert/getQuote` |
+| `futuresConvertOrderStatus` | GET | `/fapi/v1/convert/orderStatus` |
+| `futuresCountdownCancelAll` | POST | `/fapi/v1/countdownCancelAll` |
+| `futuresDepth` | GET | `/fapi/v1/depth` |
+| `futuresExchangeInfo` | GET | `/fapi/v1/exchangeInfo` |
+| `futuresFeeBurn` | GET | `/fapi/v1/feeBurn` |
+| `futuresChangeFeeBurn` | POST | `/fapi/v1/feeBurn` |
+| `futuresForceOrders` | GET | `/fapi/v1/forceOrders` |
+| `futuresFundingInfo` | GET | `/fapi/v1/fundingInfo` |
+| `futuresFundingRate` | GET | `/fapi/v1/fundingRate` |
+| `futuresHistoricalTrades` | GET | `/fapi/v1/historicalTrades` |
+| `futuresIncome` | GET | `/fapi/v1/income` |
+| `futuresIndexInfo` | GET | `/fapi/v1/indexInfo` |
+| `futuresIndexPriceKlines` | GET | `/fapi/v1/indexPriceKlines` |
+| `futuresInsuranceBalance` | GET | `/fapi/v1/insuranceBalance` |
+| `futuresCandles` | GET | `/fapi/v1/klines` |
+| `futuresCandlesticks` | GET | `/fapi/v1/klines` |
+| `futuresLeverage` | POST | `/fapi/v1/leverage` |
+| `futuresLeverageBracket` | GET | `/fapi/v1/leverageBracket` |
+| `futuresCloseDataStream` | DELETE | `/fapi/v1/listenKey` |
+| `futuresGetDataStream` | POST | `/fapi/v1/listenKey` |
+| `userFutureData (listen key)` | POST, PUT | `/fapi/v1/listenKey` |
+| `futuresKeepDataStream` | PUT | `/fapi/v1/listenKey` |
+| `futuresMarginType` | POST | `/fapi/v1/marginType` |
+| `futuresMarkPriceKlines` | GET | `/fapi/v1/markPriceKlines` |
+| `futuresMultiAssetsMargin` | GET | `/fapi/v1/multiAssetsMargin` |
+| `futuresChangeMultiAssetsMargin` | POST | `/fapi/v1/multiAssetsMargin` |
+| `futuresOpenAlgoOrders` | GET | `/fapi/v1/openAlgoOrders` |
+| `futuresOpenOrders` | GET | `/fapi/v1/openAlgoOrders` |
+| `futuresOpenInterest` | GET | `/fapi/v1/openInterest` |
+| `futuresOpenOrder` | GET | `/fapi/v1/openOrder` |
+| `futuresOpenOrders` | GET | `/fapi/v1/openOrders` |
+| `futuresCancel` | DELETE | `/fapi/v1/order` |
+| `futuresOrderStatus` | GET | `/fapi/v1/order` |
+| `futuresBuy / futuresSell / futuresLimitOrder` | POST | `/fapi/v1/order` |
+| `futuresMarketBuy / futuresMarketSell` | POST | `/fapi/v1/order` |
+| `futuresOrder` | POST | `/fapi/v1/order` |
+| `futuresModifyOrder` | PUT | `/fapi/v1/order` |
+| `futuresTestOrder` | POST | `/fapi/v1/order/test` |
+| `futuresOrderAmendment` | GET | `/fapi/v1/orderAmendment` |
+| `futuresPing` | GET | `/fapi/v1/ping` |
+| `futuresPositionMargin` | POST | `/fapi/v1/positionMargin` |
+| `futuresPositionMarginHistory` | GET | `/fapi/v1/positionMargin/history` |
+| `futuresPositionSideDual` | GET | `/fapi/v1/positionSide/dual` |
+| `futuresChangePositionSideDual` | POST | `/fapi/v1/positionSide/dual` |
+| `futuresMarkPrice` | GET | `/fapi/v1/premiumIndex` |
+| `futuresPremiumIndexKlines` | GET | `/fapi/v1/premiumIndexKlines` |
+| `futuresOrderRateLimit` | GET | `/fapi/v1/rateLimit/order` |
+| `futuresRpiDepth` | GET | `/fapi/v1/rpiDepth` |
+| `futuresSymbolAdlRisk` | GET | `/fapi/v1/symbolAdlRisk` |
+| `futuresSymbolConfig` | GET | `/fapi/v1/symbolConfig` |
+| `futuresDaily` | GET | `/fapi/v1/ticker/24hr` |
+| `futuresBookTicker` | GET | `/fapi/v1/ticker/bookTicker` |
+| `futuresQuote` | GET | `/fapi/v1/ticker/bookTicker` |
+| `futuresTime` | GET | `/fapi/v1/time` |
+| `futuresTradeDownloadLink` | GET | `/fapi/v1/trade/asyn/id` |
+| `futuresTrades` | GET | `/fapi/v1/trades` |
+| `futuresTradingSchedule` | GET | `/fapi/v1/tradingSchedule` |
+| `futuresUserTrades` | GET | `/fapi/v1/userTrades` |
+| `futuresBalance` | GET | `/fapi/v2/balance` |
+| `futuresPositionRisk (useV2) / futuresPositionRiskV2` | GET | `/fapi/v2/positionRisk` |
+| `futuresPrices` | GET | `/fapi/v2/ticker/price` |
+| `futuresAccount` | GET | `/fapi/v3/account` |
+| `futuresPositionRisk` | GET | `/fapi/v3/positionRisk` |
+
+</details>
+
+<details>
+<summary>USDⓈ-M Futures statistics (<code>/futures/data</code>)</summary>
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `futuresBasis` | GET | `/futures/data/basis` |
+| `futuresDeliveryPrice` | GET | `/futures/data/delivery-price` |
+| `futuresGlobalLongShortAccountRatio` | GET | `/futures/data/globalLongShortAccountRatio` |
+| `futuresOpenInterestHist` | GET | `/futures/data/openInterestHist` |
+| `futuresTakerLongShortRatio` | GET | `/futures/data/takerlongshortRatio` |
+| `futuresTopLongShortAccountRatio` | GET | `/futures/data/topLongShortAccountRatio` |
+| `futuresTopLongShortPositionRatio` | GET | `/futures/data/topLongShortPositionRatio` |
+
+</details>
+
+<details>
+<summary>COIN-M Futures REST API (<code>/dapi</code>)</summary>
+
+| Method | HTTP | Endpoint |
+| --- | --- | --- |
+| `deliveryAccount` | GET | `/dapi/v1/account` |
+| `deliveryDeleverageQuantile` | GET | `/dapi/v1/adlQuantile` |
+| `deliveryAggTrades` | GET | `/dapi/v1/aggTrades` |
+| `deliveryCancelAllAlgo` | DELETE | `/dapi/v1/algoOpenOrders` |
+| `deliveryCancelAlgoOrder` | DELETE | `/dapi/v1/algoOrder` |
+| `deliveryAlgoOrderStatus` | GET | `/dapi/v1/algoOrder` |
+| `deliveryAlgoOrder` | POST | `/dapi/v1/algoOrder` |
+| `deliveryAllAlgoOrders` | GET | `/dapi/v1/allAlgoOrders` |
+| `deliveryCancelAll` | DELETE | `/dapi/v1/allOpenOrders` |
+| `deliveryAllOrders` | GET | `/dapi/v1/allOrders` |
+| `deliveryBalance` | GET | `/dapi/v1/balance` |
+| `deliveryCancelMultipleOrders` | DELETE | `/dapi/v1/batchOrders` |
+| `deliveryMultipleOrders` | POST | `/dapi/v1/batchOrders` |
+| `deliveryModifyMultipleOrders` | PUT | `/dapi/v1/batchOrders` |
+| `deliveryCommissionRate` | GET | `/dapi/v1/commissionRate` |
+| `deliveryConstituents` | GET | `/dapi/v1/constituents` |
+| `deliveryContinuousKlines` | GET | `/dapi/v1/continuousKlines` |
+| `deliveryCountdownCancelAll` | POST | `/dapi/v1/countdownCancelAll` |
+| `deliveryDepth` | GET | `/dapi/v1/depth` |
+| `deliveryExchangeInfo` | GET | `/dapi/v1/exchangeInfo` |
+| `deliveryForceOrders` | GET | `/dapi/v1/forceOrders` |
+| `deliveryLiquidationOrders` | GET | `/dapi/v1/forceOrders` |
+| `deliveryFundingInfo` | GET | `/dapi/v1/fundingInfo` |
+| `deliveryFundingRate` | GET | `/dapi/v1/fundingRate` |
+| `deliveryHistoricalTrades` | GET | `/dapi/v1/historicalTrades` |
+| `deliveryIncome` | GET | `/dapi/v1/income` |
+| `deliveryIndexKlines` | GET | `/dapi/v1/indexPriceKlines` |
+| `deliveryCandles` | GET | `/dapi/v1/klines` |
+| `deliveryLeverage` | POST | `/dapi/v1/leverage` |
+| `deliveryLeverageBracket` | GET | `/dapi/v1/leverageBracket` |
+| `deliveryCloseDataStream` | DELETE | `/dapi/v1/listenKey` |
+| `deliveryGetDataStream` | POST | `/dapi/v1/listenKey` |
+| `userDeliveryData (listen key)` | POST, PUT | `/dapi/v1/listenKey` |
+| `deliveryKeepDataStream` | PUT | `/dapi/v1/listenKey` |
+| `deliveryMarginType` | POST | `/dapi/v1/marginType` |
+| `deliveryMarkPriceKlines` | GET | `/dapi/v1/markPriceKlines` |
+| `deliveryOpenAlgoOrders` | GET | `/dapi/v1/openAlgoOrders` |
+| `deliveryOpenInterest` | GET | `/dapi/v1/openInterest` |
+| `deliveryOpenOrder` | GET | `/dapi/v1/openOrder` |
+| `deliveryOpenOrders` | GET | `/dapi/v1/openOrders` |
+| `deliveryCancel` | DELETE | `/dapi/v1/order` |
+| `deliveryOrderStatus` | GET | `/dapi/v1/order` |
+| `deliveryBuy / deliverySell` | POST | `/dapi/v1/order` |
+| `deliveryMarketBuy / deliveryMarketSell` | POST | `/dapi/v1/order` |
+| `deliveryOrder` | POST | `/dapi/v1/order` |
+| `deliveryModifyOrder` | PUT | `/dapi/v1/order` |
+| `deliveryOrderAmendment` | GET | `/dapi/v1/orderAmendment` |
+| `deliveryPing` | GET | `/dapi/v1/ping` |
+| `deliveryPositionMargin` | POST | `/dapi/v1/positionMargin` |
+| `deliveryPositionMarginHistory` | GET | `/dapi/v1/positionMargin/history` |
+| `deliveryPositionRisk` | GET | `/dapi/v1/positionRisk` |
+| `deliveryPositionSideDual` | GET | `/dapi/v1/positionSide/dual` |
+| `deliveryChangePositionSideDual` | POST | `/dapi/v1/positionSide/dual` |
+| `deliveryMarkPrice` | GET | `/dapi/v1/premiumIndex` |
+| `deliveryPremiumIndexKlines` | GET | `/dapi/v1/premiumIndexKlines` |
+| `deliveryDaily` | GET | `/dapi/v1/ticker/24hr` |
+| `deliveryQuote` | GET | `/dapi/v1/ticker/bookTicker` |
+| `deliveryPrices` | GET | `/dapi/v1/ticker/price` |
+| `deliveryTime` | GET | `/dapi/v1/time` |
+| `deliveryTrades` | GET | `/dapi/v1/trades` |
+| `deliveryUserTrades` | GET | `/dapi/v1/userTrades` |
+| `deliveryLeverageBracketSymbols` | GET | `/dapi/v2/leverageBracket` |
+
+</details>
+
+<details>
+<summary>Spot WebSocket API (request/response)</summary>
+
+| Method | WebSocket API method |
+| --- | --- |
+| `wsApiRequest` | any method, e.g. `wsApiRequest('avgPrice', { symbol: 'BTCUSDT' })` |
+| `wsAccount` | `account.status` |
+| `wsAllOrders` | `allOrders` |
+| `wsDepth` | `depth` |
+| `wsExchangeInfo` | `exchangeInfo` |
+| `wsMyTrades` | `myTrades` |
+| `wsCancelAll` | `openOrders.cancelAll` |
+| `wsOpenOrders` | `openOrders.status` |
+| `wsAmendOrderKeepPriority` | `order.amend.keepPriority` |
+| `wsCancel` | `order.cancel` |
+| `wsCancelReplace` | `order.cancelReplace` |
+| `wsOrder` | `order.place` |
+| `wsOrderStatus` | `order.status` |
+| `wsOrder (params.test)` | `order.test` |
+| `wsPing` | `ping` |
+| `wsSessionLogon` | `session.logon` |
+| `wsSessionLogout` | `session.logout` |
+| `wsSessionStatus` | `session.status` |
+| `wsTickerPrice` | `ticker.price` |
+| `wsTime` | `time` |
+| `userMarginData` | `userDataStream.subscribe.listenToken` |
+| `userData / spotGetDataStream` | `userDataStream.subscribe.signature` |
+| `spotCloseDataStream` | `userDataStream.unsubscribe` |
+
+</details>
+
+<details>
+<summary>WebSocket streams</summary>
+
+| Market | Method | Stream |
+| --- | --- | --- |
+| Spot | `tradesStream` | `<symbol>@trade` |
+| Spot | `aggTradesStream` | `<symbol>@aggTrade` |
+| Spot | `candlesticksStream / chart` | `<symbol>@kline_<interval>` |
+| Spot | `depthStream` | `<symbol>@depth@100ms` |
+| Spot | `depthCacheStream / depthCacheStaggered` | `<symbol>@depth@100ms + REST snapshot` |
+| Spot | `bookTickersStream` | `<symbol>@bookTicker` |
+| Spot | `miniTicker` | `!miniTicker@arr` |
+| Spot | `prevDayStream` | `<symbol>@ticker, or !miniTicker@arr for all symbols` |
+| Spot | `referencePriceStream` | `<symbol>@referencePrice` |
+| Spot | `blockTradeStream` | `<symbol>@blockTrade` |
+| Spot | `subscribe / subscribeCombined` | `any stream name` |
+| Spot | `userData` | `user data stream (WebSocket API subscription)` |
+| Spot | `userMarginData` | `margin user data stream (listen token)` |
+| USDⓈ-M Futures | `futuresAggTradeStream` | `<symbol>@aggTrade` |
+| USDⓈ-M Futures | `futuresMarkPriceStream` | `<symbol>@markPrice or !markPrice@arr` |
+| USDⓈ-M Futures | `futuresLiquidationStream` | `<symbol>@forceOrder or !forceOrder@arr` |
+| USDⓈ-M Futures | `futuresTickerStream` | `<symbol>@ticker or !ticker@arr` |
+| USDⓈ-M Futures | `futuresMiniTickerStream` | `<symbol>@miniTicker or !miniTicker@arr` |
+| USDⓈ-M Futures | `futuresBookTickerStream` | `<symbol>@bookTicker or !bookTicker` |
+| USDⓈ-M Futures | `futuresCandlesticksStream / futuresChart` | `<symbol>@kline_<interval>` |
+| USDⓈ-M Futures | `futuresSubscribe / futuresSubscribeSingle` | `any stream name` |
+| USDⓈ-M Futures | `userFutureData` | `user data stream (listen key)` |
+| COIN-M Futures | `deliveryAggTradeStream` | `<symbol>@aggTrade` |
+| COIN-M Futures | `deliveryMarkPriceStream` | `<symbol>@markPrice or !markPrice@arr` |
+| COIN-M Futures | `deliveryLiquidationStream` | `<symbol>@forceOrder or !forceOrder@arr` |
+| COIN-M Futures | `deliveryTickerStream` | `<symbol>@ticker or !ticker@arr` |
+| COIN-M Futures | `deliveryMiniTickerStream` | `<symbol>@miniTicker or !miniTicker@arr` |
+| COIN-M Futures | `deliveryBookTickerStream` | `<symbol>@bookTicker or !bookTicker` |
+| COIN-M Futures | `deliveryCandlesticks / deliveryChart` | `<symbol>@kline_<interval>` |
+| COIN-M Futures | `deliverySubscribe / deliverySubscribeSingle` | `any stream name` |
+| COIN-M Futures | `userDeliveryData` | `user data stream (listen key)` |
+
+</details>
+
+</details>

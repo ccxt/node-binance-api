@@ -654,10 +654,12 @@ describe('WebSocket API Live Tests', function () {
                     await new Promise(resolve => setTimeout(resolve, 2000));
 
                     try {
-                        // Create a small market buy order for BNBUSDT (typically has low price)
+                        // Create a small market buy order for BNBUSDT. The order is sized in USDT
+                        // (quoteOrderQty) so it always clears the 5 USDT NOTIONAL filter whatever the
+                        // BNB price is; a fixed 0.01 BNB fell below it once BNB traded under 500.
                         console.log('Creating test market order...');
 
-                        const orderResult = await binance.marketBuy('BNBUSDT', 0.01);
+                        const orderResult = await binance.marketBuyWithCost('BNBUSDT', 10);
 
                         console.log('Order created:', orderResult);
                         assert(orderResult !== null, 'Order should be created');

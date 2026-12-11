@@ -6,6 +6,8 @@
 !package-lock.json
 !LICENSE.txt
 !README.md
+!llms.txt
+!llms-full.txt
 
 # Folders to include
 !src/**/*

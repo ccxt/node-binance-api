@@ -1,0 +1,34 @@
+# node-binance-api
+
+> Typed JavaScript/TypeScript SDK for the Binance REST APIs and WebSockets: spot, margin, wallet, USDⓈ-M futures and COIN-M futures. Promise based, ESM and CommonJS, maintained by the CCXT team. Install with `npm install node-binance-api`.
+
+Key facts for writing code with this library:
+
+- Create a client with `new Binance({ APIKEY, APISECRET })`. Add `demo: true` to use Binance Demo Trading.
+- REST methods are `async` and return Binance's JSON. Errors are thrown with Binance's raw JSON body as the message.
+- Method prefixes pick the market: none = spot, `mg` = margin, `futures` = USDⓈ-M, `delivery` = COIN-M, `ws` = spot WebSocket API.
+- The last argument (`params`) is passed to Binance unchanged, so any documented Binance parameter can be added.
+- Futures LIMIT orders default to post-only (`GTX`); pass `{ timeInForce: 'GTC' }` for a normal limit order.
+- USDⓈ-M conditional orders return an `algoId` and are managed with the `futures*Algo*` methods.
+- Any endpoint that has no wrapper can be called with `privateSpotRequest`, `privateSapiRequest`, `privateFuturesRequest`, `privateDeliveryRequest` or their `public*` versions.
+
+## Docs
+
+- [Full reference for LLMs](https://raw.githubusercontent.com/ccxt/node-binance-api/master/llms-full.txt): options, conventions, examples, every method signature and the endpoint each method calls
+- [README](https://raw.githubusercontent.com/ccxt/node-binance-api/master/README.md): human documentation with response samples
+- [Source](https://raw.githubusercontent.com/ccxt/node-binance-api/master/src/node-binance-api.ts): the single class that implements every method
+- [Types](https://raw.githubusercontent.com/ccxt/node-binance-api/master/src/types.ts): exported request and response types
+
+## Examples
+
+- [Class example (ESM, TypeScript)](https://raw.githubusercontent.com/ccxt/node-binance-api/master/examples/class-example.mts): creating a client and making requests
+- [OCO orders](https://raw.githubusercontent.com/ccxt/node-binance-api/master/examples/oco.md): placing spot OCO order lists
+- [WebSocket streams](https://raw.githubusercontent.com/ccxt/node-binance-api/master/examples/binanceStreams.js): subscribing to market streams
+- [Proxy](https://raw.githubusercontent.com/ccxt/node-binance-api/master/examples/proxy.mts): routing requests through a proxy
+- [Advanced usage](https://raw.githubusercontent.com/ccxt/node-binance-api/master/examples/advanced.md): depth cache, charts and other helpers
+
+## Optional
+
+- [Binance Spot API docs](https://developers.binance.com/docs/binance-spot-api-docs): parameters accepted by each spot endpoint
+- [Binance Derivatives docs](https://developers.binance.com/docs/derivatives): parameters accepted by futures endpoints
+- [Binance Spot changelog](https://raw.githubusercontent.com/binance/binance-spot-api-docs/master/CHANGELOG.md): upstream API changes
