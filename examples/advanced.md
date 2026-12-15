@@ -1,6 +1,8 @@
 ![Downloads](https://img.shields.io/npm/dt/node-binance-api.svg?style=for-the-badge&maxAge=86400) ![Stars](https://img.shields.io/github/stars/jaggedsoft/node-binance-api.svg?style=for-the-badge&label=Stars) ![Contributors](https://img.shields.io/github/contributors/jaggedsoft/node-binance-api.svg?style=for-the-badge&maxAge=86400) ![Issues](https://img.shields.io/github/issues/jaggedsoft/node-binance-api.svg?style=for-the-badge&maxAge=86400) <!-- ![Issue Closure](https://img.shields.io/issuestats/i/github/jaggedsoft/node-binance-api.svg?style=for-the-badge&maxAge=86400) -->
 ## Advanced Examples
 
+[Capture and replay a WebSocket chart cache](chart-cache/README.md) one candle at a time.
+
 #### exchangeInfo(): Pull minimum order size, quantity, etc.
 ```js
 //minQty = minimum order quantity

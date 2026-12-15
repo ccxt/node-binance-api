@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Replay a spot chart cache</title>
+    <style>
+      body { max-width: 72rem; margin: 1rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+      h1 { font-size: 1.3rem; }
+      input, select { max-width: 100%; font: inherit; }
+      #chart { height: clamp(340px, 65vh, 720px); }
+    </style>
+  </head>
+  <body>
+    <h1>Replay a spot chart cache</h1>
+    <label>Show through <input id="step" type="range" min="1"></label>
+    <output for="step" id="cursor"></output>
+    <p>The last candle may still be open. Price-level volumes are estimates.</p>
+    <div id="chart"></div>
+
+    <script type="module">
+      import { createDingerChart } from 'dinger-charts';
+      import 'dinger-charts/style.css';
+      import snapshot from './snapshot.json';
+
+      const bars = Object.entries(snapshot.cache).map(([time, candle]) => ({
+        timestamp: Number(time),
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+        volume: Number(candle.volume),
+      })).sort((a, b) => a.timestamp - b.timestamp);
+
+      const chart = createDingerChart(document.querySelector('#chart'), {
+        view: 'cells', pricePrecision: 8, timeZone: 'UTC', observations: false,
+        priceUnit: 'BTC', volumeUnit: 'BNB',
+      });
+
+      const step = document.querySelector('#step');
+      step.max = bars.length;
+      step.value = bars.length;
+      function replay() {
+        const count = step.valueAsNumber;
+        chart.setData(bars.slice(0, count)).fitContent();
+        document.querySelector('#cursor').textContent = [
+          snapshot.symbol, snapshot.interval, new Date(bars[count - 1].timestamp).toISOString(),
+          count + ' of ' + bars.length,
+        ].join(' · ');
+      }
+      step.addEventListener('input', replay);
+      replay();
+    </script>
+  </body>
+</html>
