@@ -93,6 +93,8 @@ export default class Binance {
     // Websockets Options
     isAlive = false;
     socketHeartbeatInterval: any = null;
+    futuresSocketHeartbeatInterval: any = null;
+    deliverySocketHeartbeatInterval: any = null;
     // endpoint: string = ""; // endpoint for WS?
     reconnect = true;
 
@@ -1643,6 +1645,7 @@ export default class Binance {
     handleSocketOpen(wsBind, opened_callback: Callback) {
         wsBind.isAlive = true;
         if (Object.keys(this.subscriptions).length === 0) {
+            clearInterval(this.socketHeartbeatInterval);
             this.socketHeartbeatInterval = setInterval(this.socketHeartbeat.bind(this), this.heartBeatInterval);
         }
         this.subscriptions[wsBind.url] = wsBind;
@@ -1657,7 +1660,8 @@ export default class Binance {
      * @return {undefined}
      */
     handleSocketClose(wsBind, reconnect: Function, code, reason: string) {
-        delete this.subscriptions[wsBind.url];
+        // a newer socket on the same url may already have replaced this one
+        if (this.subscriptions[wsBind.url] === wsBind) delete this.subscriptions[wsBind.url];
         if (this.subscriptions && Object.keys(this.subscriptions).length === 0) {
             clearInterval(this.socketHeartbeatInterval);
         }
@@ -2182,7 +2186,8 @@ export default class Binance {
     handleFuturesSocketOpen(wsBind: any, openCallback: Callback) {
         wsBind.isAlive = true;
         if (Object.keys(this.futuresSubscriptions).length === 0) {
-            this.socketHeartbeatInterval = setInterval(this.futuresSocketHeartbeat.bind(this), this.heartBeatInterval);
+            clearInterval(this.futuresSocketHeartbeatInterval);
+            this.futuresSocketHeartbeatInterval = setInterval(this.futuresSocketHeartbeat.bind(this), this.heartBeatInterval);
         }
         this.futuresSubscriptions[wsBind.url] = wsBind;
         if (typeof openCallback === 'function') openCallback(wsBind.url);
@@ -2196,9 +2201,10 @@ export default class Binance {
      * @return {undefined}
      */
     handleFuturesSocketClose(wsBind, reconnect, code, reason) {
-        delete this.futuresSubscriptions[wsBind.url];
+        // a newer socket on the same url may already have replaced this one
+        if (this.futuresSubscriptions[wsBind.url] === wsBind) delete this.futuresSubscriptions[wsBind.url];
         if (this.futuresSubscriptions && Object.keys(this.futuresSubscriptions).length === 0) {
-            clearInterval(this.socketHeartbeatInterval);
+            clearInterval(this.futuresSocketHeartbeatInterval);
         }
         this.Options.log('Futures WebSocket closed: ' + wsBind.url +
             (code ? ' (' + code + ')' : '') +
@@ -3011,11 +3017,12 @@ export default class Binance {
      * @return {undefined}
      */
     handleDeliverySocketOpen(wsBind, openCallback: Callback) {
-        this.isAlive = true;
+        wsBind.isAlive = true;
         if (Object.keys(this.deliverySubscriptions).length === 0) {
-            this.socketHeartbeatInterval = setInterval(this.deliverySocketHeartbeat.bind(this), 30000);
+            clearInterval(this.deliverySocketHeartbeatInterval);
+            this.deliverySocketHeartbeatInterval = setInterval(this.deliverySocketHeartbeat.bind(this), this.heartBeatInterval);
         }
-        this.deliverySubscriptions[wsBind.url] = this;
+        this.deliverySubscriptions[wsBind.url] = wsBind;
         if (typeof openCallback === 'function') openCallback(wsBind.url);
     }
 
@@ -3027,9 +3034,10 @@ export default class Binance {
      * @return {undefined}
      */
     handleDeliverySocketClose(wsBind, reconnect, code, reason) {
-        delete this.deliverySubscriptions[wsBind.url];
+        // a newer socket on the same url may already have replaced this one
+        if (this.deliverySubscriptions[wsBind.url] === wsBind) delete this.deliverySubscriptions[wsBind.url];
         if (this.deliverySubscriptions && Object.keys(this.deliverySubscriptions).length === 0) {
-            clearInterval(this.socketHeartbeatInterval);
+            clearInterval(this.deliverySocketHeartbeatInterval);
         }
         this.Options.log('Delivery WebSocket closed: ' + wsBind.url +
             (code ? ' (' + code + ')' : '') +
@@ -3060,8 +3068,8 @@ export default class Binance {
      * Called on each delivery socket heartbeat
      * @return {undefined}
      */
-    handleDeliverySocketHeartbeat() {
-        this.isAlive = true;
+    handleDeliverySocketHeartbeat(wsBind) {
+        wsBind.isAlive = true;
     }
 
     /**

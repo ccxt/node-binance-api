@@ -28,6 +28,7 @@ Guidance for AI coding agents working in this repository.
 | Static tests, built ESM output | `npm run static-test` |
 | Signature tests | `npm run crypto-tests` |
 | Stream URL tests (no network) | `npm run ws-tests-migration` |
+| Websocket lifecycle tests (local server, no network) | `npm run ws-tests-lifecycle` |
 | CommonJS smoke test (needs a build) | `npm run test-cjs` |
 | Live REST tests (network, keys) | `npm run ts-test-live` |
 | Live websocket tests (network) | `npm run ws-live-tests` |
