@@ -15,6 +15,41 @@ function urlToObject(queryString) {
     return obj;
 }
 
+describe( 'Info about the last response', function () {
+
+    const response = ( status, url, headers ) => Object.defineProperty( new Response( '{}', { status, headers } ), 'url', { value: url } )
+
+    it( 'usedWeight, orderCount, lastURL and futuresLatency are read from the response', async function () {
+        const b = new Binance()
+        await b.reqHandler( response( 200, 'https://fapi.binance.com/fapi/v1/time', {
+            'X-MBX-USED-WEIGHT-1M': '42',
+            'X-MBX-ORDER-COUNT-10S': '3',
+            'X-MBX-ORDER-COUNT-1M': '7',
+            'x-response-time': '2ms',
+        }))
+        assert.equal( b.usedWeight(), 42 )
+        assert.equal( b.orderCount(), 7 )
+        assert.equal( b.getInfo().orderCount10s, 3 )
+        assert.equal( b.futuresLatency(), '2ms' )
+        assert.equal( b.statusCode(), 200 )
+        assert.equal( b.lastURL(), 'https://fapi.binance.com/fapi/v1/time' )
+    })
+
+    it( 'they are also updated when Binance answers with an error', async function () {
+        const b = new Binance()
+        let failed = false
+        try {
+            await b.reqHandler( response( 429, 'https://api.binance.com/api/v3/time', { 'x-mbx-used-weight-1m': '6001' } ))
+        } catch (e) {
+            failed = true
+        }
+        assert.isTrue( failed )
+        assert.equal( b.usedWeight(), 6001 )
+        assert.equal( b.statusCode(), 429 )
+    })
+
+})
+
 describe( 'Static tests', async function () {
 
     let interceptedUrl = null;

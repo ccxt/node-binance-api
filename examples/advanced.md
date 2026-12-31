@@ -67,7 +67,7 @@ console.info( `Futures ping time: ${ binance.futuresLatency() } latency` );
 // [200] usedWeight:1 url: https://fapi.binance.com/fapi/v1/exchangeInfo
 // Futures ping time: 0ms latency
 
-// Note: binance.getInfo() includes orderCount1s, orderCount1m, orderCount1h, orderCount1d and more.
+// Note: binance.getInfo() includes orderCount1s, orderCount10s, orderCount1m, orderCount1h, orderCount1d and more.
 // binance.usedWeight() defaults to X-MBX-USED-WEIGHT-1m
 // binance.orderCount() defaults to X-MBX-ORDER-COUNT-1m
 // binance.statusCode() usedWeight() and lastURL() are shortcuts. lastRequest is the timestamp of the last response.
