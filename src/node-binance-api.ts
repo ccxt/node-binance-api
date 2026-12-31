@@ -619,6 +619,7 @@ export default class Binance {
      * @returns
      */
     async futuresRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET', isPrivate = false) {
+        data = this.extend(data); // timestamp and signature must not leak into the caller's object
         let query = '';
         const headers = {
             'User-Agent': this.userAgent,
@@ -761,6 +762,7 @@ export default class Binance {
      */
     async signedRequest(url: string, data: Dict = {}, method: HttpMethod = 'GET', noDataInSignature = false) {
         this.requireApiSecret('signedRequest');
+        data = this.extend(data); // timestamp and signature must not leak into the caller's object
         let query = method === 'POST' && noDataInSignature ? '' : this.makeQueryString(data);
 
         let signature = undefined;
@@ -859,6 +861,7 @@ export default class Binance {
      * @return {undefined}
      */
     async order(type: OrderType, side: OrderSide, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<Order> {
+        params = this.extend(params); // work on a copy, callers reuse their params object
         const isOCO = type === 'OCO' || params.type === 'OCO';
         let endpoint = isOCO ? 'v3/orderList/oco' : 'v3/order';
         if (params.test) {
@@ -1053,7 +1056,7 @@ export default class Binance {
 * @return {promise or undefined} - omitting the callback returns a promise
 */
     async marketBuyWithCost(symbol: string, cost: number, params: Dict = {}) {
-        params.quoteOrderQty = cost;
+        params = this.extend(params, { quoteOrderQty: cost });
         return await this.order('MARKET', 'BUY', symbol, 0, 0, params);
     }
 
@@ -1082,7 +1085,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async marketSellWithCost(symbol: string, cost: number, params: Dict = {}) {
-        params.quoteOrderQty = cost;
+        params = this.extend(params, { quoteOrderQty: cost });
         return await this.order('MARKET', 'SELL', symbol, 0, 0, params);
     }
 
@@ -1489,7 +1492,7 @@ export default class Binance {
      * @returns
      */
     async futuresOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesOrder> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.side = side;
         params.type = type;
         if (quantity) params.quantity = quantity;
@@ -1546,7 +1549,7 @@ export default class Binance {
      * @returns
      */
     async futuresAlgoOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesAlgoOrder> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.side = side;
         params.type = type;
         if (quantity) params.quantity = quantity;
@@ -1584,7 +1587,7 @@ export default class Binance {
      * @returns
      */
     async deliveryOrder(type: OrderType, side: string, symbol: string, quantity: number, price?: number, params: Dict = {}): Promise<FuturesOrder> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.side = side;
         params.quantity = quantity;
         params.type = type;
@@ -4465,7 +4468,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async avgPrice(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicSpotRequest('v3/avgPrice', params);
     }
 
@@ -4476,7 +4479,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async prices(symbol?: string, params: Dict = {}): Promise<{ [key: string]: number }> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         const data = await this.publicSpotRequest('v3/ticker/price', params);
         return this.priceData(data);
     }
@@ -4537,7 +4540,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async bookTickers(symbol?: string, params: Dict = {}): Promise<{ [key: string]: BookTicker }> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         const data = await this.publicSpotRequest('v3/ticker/bookTicker', params);
         return this.bookPriceData(data);
     }
@@ -4549,7 +4552,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async prevDay(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicSpotRequest('v3/ticker/24hr', params);
     }
 
@@ -4560,7 +4563,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async ticker24h(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicSpotRequest('v3/ticker/24hr', params);
     }
 
@@ -4571,7 +4574,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async dailyStats(symbol?: string, params: Dict = {}): Promise<DailyStats[] | DailyStats> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicSpotRequest('v3/ticker/24hr', params);
     }
 
@@ -4621,7 +4624,7 @@ export default class Binance {
     */
     async withdraw(coin: string, address: string, amount: number, addressTag?: string, name?: string, params: Dict = {}): Promise<WithdrawResponse> {
         // const params = { asset, address, amount };
-        params.coin = coin;
+        params = this.extend(params, { coin });
         params.address = address;
         params.amount = amount;
         if (name) params.name = name;
@@ -4832,7 +4835,7 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async historicalTrades(symbol: string, limit = 500, fromId?: number, params: Dict = {}): Promise<Trade[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.limit = limit;
         if (fromId) params.fromId = fromId;
         return await this.publicSpotRequest('v3/historicalTrades', params);
@@ -4889,8 +4892,8 @@ export default class Binance {
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async candlesticks(symbol: string, interval: Interval = '5m', params: Dict = {}): Promise<Candle[]> {
-        if (!params.limit) params.limit = 500;
         params = Object.assign({ symbol: symbol, interval: interval }, params);
+        if (!params.limit) params.limit = 500;
         const res = await this.publicSpotRequest('v3/klines', params);
         return this.parseCandles(res);
     }
@@ -5124,7 +5127,7 @@ export default class Binance {
      *
      */
     async futuresPrices(symbol?: string, params: Dict = {}): Promise<{ [key: string]: number }> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         const data = await this.publicFuturesRequest('v2/ticker/price', params);
         return this.priceData(data);
     }
@@ -5133,7 +5136,7 @@ export default class Binance {
     * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/24hr-Ticker-Price-Change-Statistics
     */
     async futuresDaily(symbol?: string, params: Dict = {}): Promise<DailyStats | DailyStats[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/ticker/24hr', params);
     }
 
@@ -5141,7 +5144,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Open-Interest
      */
     async futuresOpenInterest(symbol: string, params: Dict = {}): Promise<OpenInterest> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/openInterest', params);
     }
 
@@ -5149,7 +5152,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data
     */
     async futuresCandles(symbol: string, interval: Interval = "30m", params: Dict = {}): Promise<Candle[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.interval = interval;
         const res = await this.publicFuturesRequest('v1/klines', params);
         return this.parseCandles(res);
@@ -5166,7 +5169,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Mark-Price
      */
     async futuresMarkPrice(symbol?: string, params: Dict = {}): Promise<PremiumIndex | PremiumIndex[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/premiumIndex', params);
     }
 
@@ -5177,7 +5180,7 @@ export default class Binance {
      * @returns
      */
     async futuresTrades(symbol: string, params: Dict = {}): Promise<Trade[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/trades', params);
     }
 
@@ -5188,7 +5191,7 @@ export default class Binance {
      * @returns
      */
     async futuresHistoricalTrades(symbol: string, params: Dict = {}): Promise<Trade[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.marketDataFuturesRequest('v1/historicalTrades', params);
     }
 
@@ -5196,7 +5199,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Compressed-Aggregate-Trades-List
     */
     async futuresAggTrades(symbol: string, params: Dict = {}): Promise<AggregatedTrade[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/aggTrades', params);
     }
 
@@ -5223,7 +5226,7 @@ export default class Binance {
      * @returns
      */
     async futuresUserTrades(symbol: string, params: Dict = {}): Promise<FuturesUserTrade[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/userTrades', params);
     }
 
@@ -5268,7 +5271,7 @@ export default class Binance {
      * @returns
      */
     async futuresFundingRate(symbol: string, params: Dict = {}): Promise<FundingRate[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/fundingRate', params);
     }
 
@@ -5279,7 +5282,7 @@ export default class Binance {
      * @returns
      */
     async futuresLeverageBracket(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/leverageBracket', params);
     }
 
@@ -5290,7 +5293,7 @@ export default class Binance {
      * @returns
      */
     async futuresTradingStatus(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/apiTradingStatus', params);
     }
 
@@ -5301,7 +5304,7 @@ export default class Binance {
      * @returns
      */
     async futuresCommissionRate(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/commissionRate', params);
     }
 
@@ -5310,7 +5313,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Change-Initial-Leverage
      */
     async futuresLeverage(symbol: string, leverage: number, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.leverage = leverage;
         return await this.privateFuturesRequest('v1/leverage', params, 'POST');
     }
@@ -5324,21 +5327,21 @@ export default class Binance {
      * @returns
      */
     async futuresMarginType(symbol: string, marginType: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.marginType = marginType;
         return await this.privateFuturesRequest('v1/marginType', params, 'POST');
     }
 
     // type: 1: Add postion margin，2: Reduce postion margin
     async futuresPositionMargin(symbol: string, amount: number, type = 1, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.amount = amount;
         params.type = type;
         return await this.privateFuturesRequest('v1/positionMargin', params, 'POST');
     }
 
     async futuresPositionMarginHistory(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/positionMargin/history', params);
     }
 
@@ -5372,7 +5375,7 @@ export default class Binance {
      * @returns
      */
     async futuresDepth(symbol: string, params: Dict = {}): Promise<OrderBook> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         const res = await this.publicFuturesRequest('v1/depth', params);
         return this.parseOrderBook(res, symbol);
     }
@@ -5381,7 +5384,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Symbol-Order-Book-Ticker
      */
     async futuresQuote(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         const data = await this.publicFuturesRequest('v1/ticker/bookTicker', params);
         return this.bookPriceData(data);
     }
@@ -5459,11 +5462,7 @@ export default class Binance {
      * @see https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Place-Multiple-Orders
      */
     async futuresMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]> {
-        for (let i = 0; i < orders.length; i++) {
-            if (!orders[i].newClientOrderId) {
-                orders[i].newClientOrderId = this.CONTRACT_PREFIX + this.uuid22();
-            }
-        }
+        orders = orders.map(order => (order.newClientOrderId ? order : this.extend(order, { newClientOrderId: this.CONTRACT_PREFIX + this.uuid22() })));
         const params = { batchOrders: JSON.stringify(orders) };
         return await this.privateFuturesRequest('v1/batchOrders', params, 'POST');
     }
@@ -5486,9 +5485,10 @@ export default class Binance {
      * @returns
      */
     async futuresOrderStatus(symbol: string, params: Dict = {}): Promise<FuturesOrder> { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
-        if ('conditional' in params) {
-            delete params.conditional;
+        params = this.extend(params, { symbol });
+        const conditional = params.conditional;
+        delete params.conditional;
+        if (conditional) {
             return await this.privateFuturesRequest('v1/algoOrder', params);
         }
         return await this.privateFuturesRequest('v1/order', params);
@@ -5501,7 +5501,7 @@ export default class Binance {
      * @returns
      */
     async futuresAlgoOrderStatus(symbol: string, params: Dict = {}): Promise<FuturesAlgoOrder> { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/algoOrder', params);
     }
 
@@ -5515,9 +5515,10 @@ export default class Binance {
      * @returns
      */
     async futuresCancel(symbol: string, orderId?: number | string, params: Dict = {}): Promise<CancelOrder> { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
-        if ('conditional' in params) {
-            delete params.conditional;
+        params = this.extend(params, { symbol });
+        const conditional = params.conditional;
+        delete params.conditional;
+        if (conditional) {
             if (orderId) params.algoId = orderId;
             return await this.privateFuturesRequest('v1/algoOrder', params, 'DELETE');
         }
@@ -5533,7 +5534,7 @@ export default class Binance {
      * @returns
      */
     async futuresCancelAlgoOrder(symbol: string, orderId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder> { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         if (orderId) params.algoId = orderId;
         return await this.privateFuturesRequest('v1/algoOrder', params, 'DELETE');
     }
@@ -5546,9 +5547,10 @@ export default class Binance {
      * @returns
      */
     async futuresCancelAll(symbol: string, params: Dict = {}): Promise<Response> {
-        params.symbol = symbol;
-        if ('conditional' in params) {
-            delete params.conditional;
+        params = this.extend(params, { symbol });
+        const conditional = params.conditional;
+        delete params.conditional;
+        if (conditional) {
             return await this.privateFuturesRequest('v1/algoOpenOrders', params, 'DELETE');
         }
         return await this.privateFuturesRequest('v1/allOpenOrders', params, 'DELETE');
@@ -5561,7 +5563,7 @@ export default class Binance {
      * @returns
      */
     async futuresCancelAllAlgo(symbol: string, params: Dict = {}): Promise<Response> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/algoOpenOrders', params, 'DELETE');
     }
 
@@ -5573,7 +5575,7 @@ export default class Binance {
      * @returns
      */
     async futuresCountdownCancelAll(symbol, countdownTime = 0, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.countdownTime = countdownTime;
         return await this.privateFuturesRequest('v1/countdownCancelAll', params, 'POST');
     }
@@ -5586,9 +5588,10 @@ export default class Binance {
      * @returns
      */
     async futuresOpenOrders(symbol?: string, params: Dict = {}): Promise<FuturesOrder[]> {
-        if (symbol) params.symbol = symbol;
-        if ('conditional' in params) {
-            delete params.conditional;
+        params = this.extend(params, symbol ? { symbol } : {});
+        const conditional = params.conditional;
+        delete params.conditional;
+        if (conditional) {
             return await this.privateFuturesRequest('v1/openAlgoOrders', params);
         }
         return await this.privateFuturesRequest('v1/openOrders', params);
@@ -5601,7 +5604,7 @@ export default class Binance {
      * @returns
      */
     async futuresOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/openAlgoOrders', params);
     }
 
@@ -5612,7 +5615,7 @@ export default class Binance {
      * @returns
      */
     async futuresAllOrders(symbol?: string, params: Dict = {}): Promise<FuturesOrder[]> { // Get all account orders; active, canceled, or filled.
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/allOrders', params);
     }
 
@@ -5623,7 +5626,7 @@ export default class Binance {
      * @returns
      */
     async futuresAllAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> { // Get all account orders; active, canceled, or filled.
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateFuturesRequest('v1/allAlgoOrders', params);
     }
 
@@ -5643,7 +5646,7 @@ export default class Binance {
      * @returns
      */
     async futuresChangePositionSideDual(dualSidePosition, params: Dict = {}) {
-        params.dualSidePosition = dualSidePosition;
+        params = this.extend(params, { dualSidePosition });
         return await this.privateFuturesRequest('v1/positionSide/dual', params, 'POST');
     }
 
@@ -5665,7 +5668,7 @@ export default class Binance {
      * @returns
      */
     async futuresHistDataLink(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateSapiRequest('v1/futures/histDataLink', params);
     }
 
@@ -5771,7 +5774,7 @@ export default class Binance {
     }
 
     async futuresSymbolAdlRisk(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/symbolAdlRisk', params);
     }
 
@@ -5808,17 +5811,17 @@ export default class Binance {
     }
 
     async futuresIndexInfo(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/indexInfo', params);
     }
 
     async futuresAssetIndex(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/assetIndex', params);
     }
 
     async futuresInsuranceBalance(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicFuturesRequest('v1/insuranceBalance', params);
     }
 
@@ -5939,13 +5942,13 @@ export default class Binance {
     }
 
     async deliveryDaily(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         const data = await this.publicDeliveryRequest('v1/ticker/24hr', params);
         return symbol ? data : data.reduce((out, i) => ((out[i.symbol] = i), out), {});
     }
 
     async deliveryOpenInterest(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         const res = await this.publicDeliveryRequest('v1/openInterest', params);
         return res;
     }
@@ -5958,58 +5961,58 @@ export default class Binance {
      * @returns
      */
     async deliveryCandles(symbol: string, interval: Interval = "30m", params: Dict = {}): Promise<Candle[]> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.interval = interval;
         const res = await this.publicDeliveryRequest('v1/klines', params);
         return this.parseCandles(res);
     }
 
     async deliveryContinuousKlines(pair: string, contractType = "CURRENT_QUARTER", interval: Interval = "30m", params: Dict = {}) {
-        params.pair = pair;
+        params = this.extend(params, { pair });
         params.interval = interval;
         params.contractType = contractType;
         return await this.publicDeliveryRequest('v1/continuousKlines', params);
     }
 
     async deliveryIndexKlines(pair: string, interval: Interval = "30m", params: Dict = {}) {
-        params.pair = pair;
+        params = this.extend(params, { pair });
         params.interval = interval;
         return await this.publicDeliveryRequest('v1/indexPriceKlines', params);
     }
 
     async deliveryMarkPriceKlines(symbol: string, interval: Interval = "30m", params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.interval = interval;
         return await this.publicDeliveryRequest('v1/markPriceKlines', params);
     }
 
     async deliveryMarkPrice(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.publicDeliveryRequest('v1/premiumIndex', params);
     }
 
     async deliveryTrades(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicDeliveryRequest('v1/trades', params);
     }
 
     async deliveryHistoricalTrades(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.marketDataDeliveryRequest('v1/historicalTrades', params);
     }
 
     async deliveryAggTrades(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.publicDeliveryRequest('v1/aggTrades', params);
     }
 
     async deliveryUserTrades(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/userTrades', params);
     }
 
     async deliveryCommissionRate(symbol: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/commissionRate', params);
     }
 
@@ -6027,7 +6030,7 @@ export default class Binance {
     }
 
     async deliveryLiquidationOrders(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/forceOrders', params);
     }
 
@@ -6036,39 +6039,39 @@ export default class Binance {
     }
 
     async deliveryLeverageBracket(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/leverageBracket', params);
     }
 
     async deliveryLeverageBracketSymbols(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v2/leverageBracket', params);
     }
 
     // leverage 1 to 125
     async deliveryLeverage(symbol: string, leverage: number, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.leverage = leverage;
         return await this.privateDeliveryRequest('v1/leverage', params, 'POST');
     }
 
     // ISOLATED, CROSSED
     async deliveryMarginType(symbol: string, marginType: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.marginType = marginType;
         return await this.privateDeliveryRequest('v1/marginType', params, 'POST');
     }
 
     // type: 1: Add postion margin，2: Reduce postion margin
     async deliveryPositionMargin(symbol: string, amount: number, type = 1, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.amount = amount;
         params.type = type;
         return await this.privateDeliveryRequest('v1/positionMargin', params, 'POST');
     }
 
     async deliveryPositionMarginHistory(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/positionMargin/history', params);
     }
 
@@ -6085,13 +6088,13 @@ export default class Binance {
     }
 
     async deliveryDepth(symbol: string, params: Dict = {}): Promise<OrderBook> {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         const res = await this.publicDeliveryRequest('v1/depth', params);
         return this.parseOrderBook(res, symbol);
     }
 
     async deliveryQuote(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         //let data = await this.promiseRequest( 'v1/ticker/bookTicker', params, {base:dapi} );
         //return data.reduce((out, i) => ((out[i.symbol] = i), out), {}),
         const data = await this.publicDeliveryRequest('v1/ticker/bookTicker', params);
@@ -6117,33 +6120,33 @@ export default class Binance {
     // deliveryOrder, // side symbol quantity [price] [params]
 
     async deliveryOrderStatus(symbol: string, params: Dict = {}) { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/order', params);
     }
 
     async deliveryCancel(symbol: string, params: Dict = {}) { // Either orderId or origClientOrderId must be sent
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/order', params, 'DELETE');
     }
 
     async deliveryCancelAll(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/allOpenOrders', params, 'DELETE');
     }
 
     async deliveryCountdownCancelAll(symbol: string, countdownTime = 0, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         params.countdownTime = countdownTime;
         return await this.privateDeliveryRequest('v1/countdownCancelAll', params, 'POST');
     }
 
     async deliveryOpenOrders(symbol?: string, params: Dict = {}) {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/openOrders', params);
     }
 
     async deliveryAllOrders(symbol?: string, params: Dict = {}) { // Get all account orders; active, canceled, or filled.
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/allOrders', params);
     }
 
@@ -6152,7 +6155,7 @@ export default class Binance {
     }
 
     async deliveryChangePositionSideDual(dualSidePosition, params: Dict = {}) {
-        params.dualSidePosition = dualSidePosition;
+        params = this.extend(params, { dualSidePosition });
         return await this.privateDeliveryRequest('v1/positionSide/dual', params, 'POST');
     }
 
@@ -6187,22 +6190,22 @@ export default class Binance {
     }
 
     async deliveryCancelAlgoOrder(algoId?: number | string, params: Dict = {}): Promise<CancelAlgoOrder> {
-        if (algoId) params.algoId = algoId;
+        if (algoId) params = this.extend(params, { algoId });
         return await this.privateDeliveryRequest('v1/algoOrder', params, 'DELETE');
     }
 
     async deliveryCancelAllAlgo(symbol: string, params: Dict = {}) {
-        params.symbol = symbol;
+        params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/algoOpenOrders', params, 'DELETE');
     }
 
     async deliveryOpenAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/openAlgoOrders', params);
     }
 
     async deliveryAllAlgoOrders(symbol?: string, params: Dict = {}): Promise<FuturesAlgoOrder[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateDeliveryRequest('v1/allAlgoOrders', params);
     }
 
@@ -6220,9 +6223,7 @@ export default class Binance {
     }
 
     async deliveryMultipleOrders(orders: Dict[] = []): Promise<FuturesOrder[]> {
-        for (let i = 0; i < orders.length; i++) {
-            if (!orders[i].newClientOrderId) orders[i].newClientOrderId = this.CONTRACT_PREFIX + this.uuid22();
-        }
+        orders = orders.map(order => (order.newClientOrderId ? order : this.extend(order, { newClientOrderId: this.CONTRACT_PREFIX + this.uuid22() })));
         return await this.privateDeliveryRequest('v1/batchOrders', { batchOrders: JSON.stringify(orders) }, 'POST');
     }
 
@@ -6375,7 +6376,7 @@ export default class Binance {
      * @return {undefined}
      */
     async mgOpenOrders(symbol?: string, params: Dict = {}): Promise<Order[]> {
-        if (symbol) params.symbol = symbol;
+        if (symbol) params = this.extend(params, { symbol });
         return await this.privateSapiRequest('v1/margin/openOrders', params);
     }
 
@@ -6576,7 +6577,7 @@ export default class Binance {
      * @return {undefined}
      */
     async maxBorrowable(asset: string, params: Dict = {}) {
-        params.asset = asset;
+        params = this.extend(params, { asset });
         return await this.privateSapiRequest('v1/margin/maxBorrowable', params);
     }
 
