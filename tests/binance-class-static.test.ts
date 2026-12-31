@@ -372,6 +372,19 @@ describe( 'Static tests', async function () {
         })
     }
 
+    it( 'deposit and withdraw history filter by coin and keep the other params', async function ( ) {
+        await binance.depositHistory( 'USDT', { limit: 5, startTime: 1 } )
+        let obj = urlToObject( interceptedUrl.split( '?' )[1] )
+        assert.equal( obj.coin, 'USDT' )
+        assert.equal( obj.limit, '5' )
+        assert.equal( obj.startTime, '1' )
+        assert.notProperty( obj, 'asset' )
+        await binance.withdrawHistory( 'BTC' as any )
+        obj = urlToObject( interceptedUrl.split( '?' )[1] )
+        assert.equal( obj.coin, 'BTC' )
+        assert.notProperty( obj, 'asset' )
+    })
+
     it( 'sapi POST paths: transfers, dust, borrow and repay', async function ( ) {
         await binance.universalTransfer( 'MAIN_UMFUTURE', 'USDT', 1 )
         assert.equal( interceptedUrl, 'https://api.binance.com/sapi/v1/asset/transfer' )

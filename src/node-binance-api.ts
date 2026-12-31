@@ -4633,22 +4633,23 @@ export default class Binance {
     /**
     * Get the Withdraws history for a given asset
     * @see https://developers.binance.com/docs/wallet/capital/withdraw-history
-    * @param {object} params - supports limit and fromId parameters
+    * @param {object} params - supports coin, status, startTime, endTime, offset and limit; a string is taken as the coin
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async withdrawHistory(params: Dict = {}): Promise<WithdrawHistoryResponse> {
-        if (typeof params === 'string') params = { asset: params };
+        if (typeof params === 'string') params = { coin: params };
         return await this.privateSapiRequest('v1/capital/withdraw/history', params);
     }
 
     /**
     * Get the deposit history
     * @see https://developers.binance.com/docs/wallet/capital/deposite-history#http-request
-    * @param {object} params - additional params
+    * @param {string} asset - only return deposits of this coin
+    * @param {object} params - supports status, startTime, endTime, offset and limit
     * @return {promise or undefined} - omitting the callback returns a promise
     */
     async depositHistory(asset?: string, params: Dict = {}): Promise<DepositHistoryResponse> {
-        if (asset) params = { asset: asset };
+        if (asset) params = this.extend({ coin: asset }, params);
         return await this.privateSapiRequest('v1/capital/deposit/hisrec', params);
     }
 

@@ -1911,30 +1911,22 @@ binance.depositAddress("XMR", (error, response) => {
 
 #### Get All Deposit History
 ```js
-binance.depositHistory((error, response) => {
-  console.info(response);
-});
+console.info( await binance.depositHistory() );
 ```
 
 #### Get Deposit History for a specific symbol
 ```js
-binance.depositHistory((error, response) => {
-  console.info(response);
-}, "VEN");
+console.info( await binance.depositHistory( "VET", { limit: 100 } ) );
 ```
 
 #### Get All Withdraw History
 ```js
-binance.withdrawHistory((error, response) => {
-  console.info(response);
-});
+console.info( await binance.withdrawHistory() );
 ```
 
 #### Get Withdraw History for a specific symbol
 ```js
-binance.withdrawHistory((error, response) => {
-  console.info(response);
-}, "BTC");
+console.info( await binance.withdrawHistory( { coin: "BTC", limit: 100 } ) );
 ```
 
 #### Withdraw with AddressTag
