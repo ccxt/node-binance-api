@@ -37,6 +37,8 @@ jobs:
       run: npm run static-test
     - name: Futures WS endpoint migration tests
       run: npm run ws-tests-migration
+    - name: WS lifecycle tests
+      run: npm run ws-tests-lifecycle
     - name: Live Tests (TS ESM)
       run: npm run ts-test-live
     - name: CJS test
