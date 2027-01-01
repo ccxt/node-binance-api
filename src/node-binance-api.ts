@@ -421,13 +421,18 @@ export default class Binance {
         this.info.lastRequest = new Date().getTime();
         if (response) {
             this.info.statusCode = response.status || 0;
-            if (response.request) this.info.lastURL = response.request.uri.href;
+            if (response.url) this.info.lastURL = response.url;
             if (response.headers) {
-                this.info.usedWeight = response.headers['x-mbx-used-weight-1m'] || 0;
-                this.info.orderCount1s = response.headers['x-mbx-order-count-1s'] || 0;
-                this.info.orderCount1m = response.headers['x-mbx-order-count-1m'] || 0;
-                this.info.orderCount1h = response.headers['x-mbx-order-count-1h'] || 0;
-                this.info.orderCount1d = response.headers['x-mbx-order-count-1d'] || 0;
+                // fetch exposes the headers through get(), not as plain properties
+                const header = (name: string) => Number(response.headers.get(name)) || 0;
+                this.info.usedWeight = header('x-mbx-used-weight-1m');
+                this.info.orderCount1s = header('x-mbx-order-count-1s');
+                this.info.orderCount10s = header('x-mbx-order-count-10s');
+                this.info.orderCount1m = header('x-mbx-order-count-1m');
+                this.info.orderCount1h = header('x-mbx-order-count-1h');
+                this.info.orderCount1d = header('x-mbx-order-count-1d');
+                const latency = response.headers.get('x-response-time');
+                if (latency) this.info.futuresLatency = latency;
             }
         }
 

@@ -739,3 +739,11 @@ describe('getInfo', function () {
     }).timeout(TIMEOUT);
 });
 
+describe('Response info', function () {
+    it('Reads the used weight and the last URL from a futures response', async function () {
+        await futuresBinance.futuresTime();
+        assert(futuresBinance.usedWeight() > 0, 'used weight should be read from the response headers');
+        assert(futuresBinance.lastURL().includes('/fapi/v1/time'), 'last URL should be the requested one');
+        assert(futuresBinance.statusCode() === 200);
+    }).timeout(TIMEOUT);
+});
