@@ -176,3 +176,22 @@ describe( 'Websockets aggregated trades', function () {
         assert( trades !== null, WARN_SHOULD_BE_NOT_NULL );
     } );
 } );
+
+
+describe( 'Websockets COIN-M futures', function () {
+    it( 'deliveryTerminate closes a live stream', function ( done ) {
+        let received = false;
+        const ws: any = futuresBinance.deliverySubscribeSingle( 'btcusd_perp@bookTicker', () => {
+            if ( received ) return;
+            received = true;
+            assert( futuresBinance.deliverySubscriptions[ws.url] === ws, 'the socket should be registered' );
+            ws.on( 'close', () => {
+                setTimeout( () => {
+                    assert( futuresBinance.deliverySubscriptions[ws.url] === undefined, 'the socket should be removed' );
+                    done();
+                }, 50 );
+            } );
+            futuresBinance.deliveryTerminate( ws.url );
+        } );
+    } ).timeout( TIMEOUT );
+} );
