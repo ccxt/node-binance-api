@@ -403,6 +403,24 @@ describe( 'Static tests', async function () {
         assert.isTrue( interceptedUrl.startsWith('https://dapi.binance.com/dapi/v1/forceOrders?' ), interceptedUrl )
     })
 
+    it( 'options: domain moves the production urls, explicit urls win', async function ( ) {
+        const us = new Binance({ domain: 'us' })
+        await us.prices( 'BNBBTC' )
+        assert.equal( interceptedUrl, 'https://api.binance.us/api/v3/ticker/price?symbol=BNBBTC' )
+        assert.equal( us.getSapiUrl(), 'https://api.binance.us/sapi/' )
+        assert.equal( us.getStreamUrl(), 'wss://stream.binance.us:9443/ws/' )
+        assert.equal( us.getCombineStreamUrl(), 'wss://stream.binance.us:9443/stream?streams=' )
+        assert.equal( us.getWsApiUrl(), 'wss://ws-api.binance.us:443/ws-api/v3' )
+        us.options({ domain: 'com' })
+        assert.equal( us.getSpotUrl(), 'https://api.binance.com/api/' )
+        const custom = new Binance({ domain: 'us', urls: { base: 'https://proxy.example/api/' } } as any)
+        assert.equal( custom.getSpotUrl(), 'https://proxy.example/api/' )
+        const testnet = new Binance({ domain: 'us', test: true })
+        assert.equal( testnet.getSpotUrl(), 'https://testnet.binance.vision/api/' )
+        assert.equal( testnet.getFStreamSingleUrl( 'market' ), 'wss://stream.binancefuture.com/market/ws/' )
+        assert.equal( new Binance().getSpotUrl(), 'https://api.binance.com/api/' )
+    })
+
     it( 'options: headers and reconnect:false are honoured', function ( ) {
         const custom = new Binance().options({ headers: { 'X-Test': '1' }, reconnect: false })
         assert.deepEqual( custom.headers, { 'X-Test': '1' } )

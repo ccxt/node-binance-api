@@ -42,15 +42,15 @@ export default class Binance {
     dapiDemo = `https://demo-dapi.binance.com/dapi/`;
     fstream = `wss://fstream.binance.${this.domain}/stream?streams=`;
     fstreamSingle = `wss://fstream.binance.${this.domain}/ws/`;
-    fstreamSingleTest = `wss://stream.binancefuture.${this.domain}/ws/`;
+    fstreamSingleTest = `wss://stream.binancefuture.com/ws/`;
     fstreamSingleDemo = `wss://fstream.binancefuture.com/ws/`;
-    fstreamTest = `wss://stream.binancefuture.${this.domain}/stream?streams=`;
+    fstreamTest = `wss://stream.binancefuture.com/stream?streams=`;
     fstreamDemo = `wss://fstream.binancefuture.com/stream?streams=`;
     dstream = `wss://dstream.binance.${this.domain}/stream?streams=`;
     dstreamSingle = `wss://dstream.binance.${this.domain}/ws/`;
-    dstreamSingleTest = `wss://dstream.binancefuture.${this.domain}/ws/`;
+    dstreamSingleTest = `wss://dstream.binancefuture.com/ws/`;
     dstreamSingleDemo = `wss://dstream.binancefuture.com/ws/`;
-    dstreamTest = `wss://dstream.binancefuture.${this.domain}/stream?streams=`;
+    dstreamTest = `wss://dstream.binancefuture.com/stream?streams=`;
     dstreamDemo = `wss://dstream.binancefuture.com/stream?streams=`;
     stream = `wss://stream.binance.${this.domain}:9443/ws/`;
     streamTest = `wss://stream.testnet.binance.vision/ws/`;
@@ -209,6 +209,7 @@ export default class Binance {
         if (!this.Options.keepAlive) this.Options.keepAlive = this.default_options.keepAlive;
         if (!this.Options.localAddress) this.Options.localAddress = this.default_options.localAddress;
         if (!this.Options.family) this.Options.family = this.default_options.family;
+        if (this.Options.domain) this.setDomain(this.Options.domain); // before urls, explicit urls win
         if (this.Options.urls !== undefined) {
             const { urls } = this.Options;
             if (urls.base) this.base = urls.base;
@@ -235,8 +236,20 @@ export default class Binance {
         if (this.Options.test) this.test = true;
         if (this.Options.demo) this.demo = true;
         if (this.Options.headers) this.headers = this.Options.headers;
-        if (this.Options.domain) this.domain = this.Options.domain;
         if (this.Options.httpsProxy) this.httpsProxy = this.Options.httpsProxy;
+    }
+
+    /**
+     * Points the production urls at another Binance domain, e.g. "us" for binance.us
+     * @param {string} domain - top level domain without the leading dot
+     */
+    setDomain(domain: string) {
+        const from = `.binance.${this.domain}`;
+        const to = `.binance.${domain}`;
+        for (const key of ['base', 'wapi', 'sapi', 'fapi', 'dapi', 'stream', 'combineStream', 'wsApi', 'fstream', 'fstreamSingle', 'dstream', 'dstreamSingle']) {
+            this[key] = this[key].replace(new RegExp(`${from.replace(/\./g, '\\.')}(?=[:/])`), to);
+        }
+        this.domain = domain;
     }
 
     async setOptions(opt = {}): Promise<Binance> {
@@ -320,7 +333,7 @@ export default class Binance {
     getFStreamSingleUrl(category?: 'public' | 'market' | 'private') {
         if (category) {
             if (this.Options.demo) return `wss://fstream.binancefuture.com/${category}/ws/`;
-            if (this.Options.test) return `wss://stream.binancefuture.${this.domain}/${category}/ws/`;
+            if (this.Options.test) return `wss://stream.binancefuture.com/${category}/ws/`;
             return `wss://fstream.binance.${this.domain}/${category}/ws/`;
         }
         if (this.Options.demo) return this.fstreamSingleDemo;
@@ -331,7 +344,7 @@ export default class Binance {
     getFStreamUrl(category?: 'public' | 'market' | 'private') {
         if (category) {
             if (this.Options.demo) return `wss://fstream.binancefuture.com/${category}/stream?streams=`;
-            if (this.Options.test) return `wss://stream.binancefuture.${this.domain}/${category}/stream?streams=`;
+            if (this.Options.test) return `wss://stream.binancefuture.com/${category}/stream?streams=`;
             return `wss://fstream.binance.${this.domain}/${category}/stream?streams=`;
         }
         if (this.Options.demo) return this.fstreamDemo;
