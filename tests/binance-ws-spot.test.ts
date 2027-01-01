@@ -262,10 +262,12 @@ describe( 'Websockets chart', function () {
     let cnt = 0;
     beforeEach( function ( done ) {
         this.timeout( TIMEOUT );
-        binance.websockets.chart( 'BTCUSDT', '1m', ( a_symbol, a_interval, a_chart ) => {
+        const endpoint = binance.websockets.chart( 'BTCUSDT', '1m', ( a_symbol, a_interval, a_chart ) => {
             cnt++;
             if ( cnt > 1 ) {
-                stopSockets();
+                // the candles can arrive before the socket is open, so it may outlive this test:
+                // close only this socket, not the ones of the next test
+                binance.websockets.terminate( endpoint );
                 return;
             }
             chart = a_chart;
