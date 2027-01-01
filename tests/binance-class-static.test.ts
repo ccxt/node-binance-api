@@ -442,3 +442,86 @@ describe( 'Static tests', async function () {
     })
 
 })
+
+describe( 'Reusing the same params object', function () {
+
+    // records every request instead of sending it
+    const recorder = () => {
+        const b: any = new Binance({ APIKEY: 'XXX', APISECRET: 'YYY' })
+        const sent = []
+        b.proxyRequest = async ( opt ) => {
+            sent.push({ url: opt.url, method: opt.method, params: opt.form ? { ...opt.form } : urlToObject( opt.url.split( '?' )[1] || '' ) })
+            return {}
+        }
+        return { b, sent }
+    }
+
+    it( 'signed requests leave params untouched and carry a single signature', async function () {
+        const { b, sent } = recorder()
+        const params = Object.freeze({ limit: 5 })
+        await b.futuresUserTrades( 'BTCUSDT', params )
+        await b.futuresUserTrades( 'ETHUSDT', params )
+        await b.privateSpotRequest( 'v3/allOrderList', params )
+        await b.privateSpotRequest( 'v3/allOrderList', params )
+        for (const { url } of sent) assert.equal( url.split( 'signature=' ).length, 2, url )
+        assert.equal( sent[1].params.symbol, 'ETHUSDT' )
+    })
+
+    it( 'every order gets its own client id', async function () {
+        const { b, sent } = recorder()
+        const params = Object.freeze({ reduceOnly: 'true' })
+        await b.futuresMarketBuy( 'BTCUSDT', 1, params )
+        await b.futuresMarketBuy( 'BTCUSDT', 1, params )
+        await b.deliveryMarketBuy( 'BTCUSD_PERP', 1, params )
+        await b.futuresAlgoOrder( 'STOP_MARKET', 'SELL', 'BTCUSDT', 1, undefined, params )
+        await b.futuresAlgoOrder( 'STOP_MARKET', 'SELL', 'BTCUSDT', 1, undefined, params )
+        const ids = sent.map( r => r.params.newClientOrderId || r.params.clientAlgoId )
+        assert.equal( new Set( ids ).size, 5 )
+
+        const batch = Object.freeze([ Object.freeze({ symbol: 'BTCUSDT', side: 'BUY' }) ])
+        await b.futuresMultipleOrders( batch )
+        await b.futuresMultipleOrders( batch )
+        const batchIds = sent.slice( -2 ).map( r => JSON.parse( r.params.batchOrders )[0].newClientOrderId )
+        assert.notEqual( batchIds[0], batchIds[1] )
+    })
+
+    it( 'the price of a limit order does not leak into the next market order', async function () {
+        const { b, sent } = recorder()
+        const params = Object.freeze({ positionSide: 'LONG' })
+        await b.futuresBuy( 'BTCUSDT', 1, 90000, params )
+        await b.futuresMarketBuy( 'BTCUSDT', 1, params )
+        assert.isUndefined( sent[1].params.price )
+        assert.isUndefined( sent[1].params.timeInForce )
+    })
+
+    it( 'test: true keeps every spot order on the test endpoint', async function () {
+        const { b, sent } = recorder()
+        const params = Object.freeze({ test: true })
+        await b.marketBuy( 'BTCUSDT', 1, params )
+        await b.marketBuy( 'BTCUSDT', 1, params )
+        assert.deepEqual( sent.map( r => r.url ), Array( 2 ).fill( 'https://api.binance.com/api/v3/order/test' ) )
+    })
+
+    it( 'the cost of marketBuyWithCost does not leak into the next marketBuy', async function () {
+        const { b, sent } = recorder()
+        const params = Object.freeze({ newOrderRespType: 'FULL' })
+        await b.marketBuyWithCost( 'BTCUSDT', 100, params )
+        await b.marketBuy( 'BTCUSDT', 2, params )
+        assert.equal( sent[0].params.quoteOrderQty, 100 )
+        assert.isUndefined( sent[1].params.quoteOrderQty )
+        assert.equal( sent[1].params.quantity, 2 )
+    })
+
+    it( 'conditional is read by value and stays on the params object', async function () {
+        const { b, sent } = recorder()
+        const conditional = Object.freeze({ conditional: true })
+        await b.futuresCancelAll( 'BTCUSDT', conditional )
+        await b.futuresCancelAll( 'ETHUSDT', conditional )
+        await b.futuresCancelAll( 'BTCUSDT', { conditional: false } )
+        await b.futuresOpenOrders( undefined, conditional )
+        const paths = sent.map( r => new URL( r.url ).pathname )
+        assert.deepEqual( paths, [ '/fapi/v1/algoOpenOrders', '/fapi/v1/algoOpenOrders', '/fapi/v1/allOpenOrders', '/fapi/v1/openAlgoOrders' ] )
+        for (const r of sent) assert.notProperty( r.params, 'conditional' )
+    })
+
+})

@@ -715,6 +715,23 @@ describe('Recent Trades', function () {
     }).timeout(TIMEOUT);
 });
 
+describe('Reusing the same params object', function () {
+    // signed calls used to write the signature into the caller's object, and Binance then rejected the next call
+    const methods = ['futuresUserTrades', 'futuresOpenOrders', 'deliveryUserTrades', 'deliveryOpenOrders'];
+    methods.forEach(function (method) {
+        it(`${method} can be called twice with one object`, async function () {
+            const symbols = method.startsWith('futures') ? ['BTCUSDT', 'ETHUSDT'] : ['BTCUSD_PERP', 'ETHUSD_PERP'];
+            const params = { recvWindow: 10000 };
+            for (const symbol of symbols) {
+                const data = await futuresBinance[method](symbol, params);
+                assert(Array.isArray(data), 'should be an array');
+                data.forEach(row => assert.equal(row.symbol, symbol));
+            }
+            assert.deepEqual(params, { recvWindow: 10000 });
+        }).timeout(TIMEOUT);
+    });
+});
+
 describe('Historical Trades', function () {
     it('Attempt get Historical Trades for a given symbol', async function () {
         const data = await binance.historicalTrades('BNBBTC');
